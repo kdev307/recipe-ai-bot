@@ -1,6 +1,6 @@
 # db/models.py
 from sqlalchemy import Column, Integer, String
-from db.database import Base, SessionLocal  # <-- ADD THIS LINE
+from db.database import Base, SessionLocal
 
 class Conversation(Base):
     __tablename__ = "conversations"

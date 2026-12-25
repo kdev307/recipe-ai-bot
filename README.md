@@ -12,7 +12,7 @@ This project showcases how to integrate **LLMs** with **external APIs** (_Spoona
 | --------------- | ------------------------------------------ |
 | **Frontend**    | React 18 + Vite + Tailwind CSS             |
 | **Backend**     | FastAPI                                    |
-| **AI/Logic**    | LangChain + LangGraph + Llama 3 (Groq API) |
+| **AI/Logic**    | LangChain + LangGraph + Groq (GPT-OSS 120B by default) |
 | **Data Source** | Spoonacular API                            |
 | **Database**    | SQLite (default) or PostgreSQL             |
 | **Language**    | Python 3.10+                               |
@@ -22,39 +22,18 @@ This project showcases how to integrate **LLMs** with **external APIs** (_Spoona
 ## 📁 Project Structure
 
 ```
-recipeai-chatbot/
 ├── backend/
-│   ├── agent.py             # LangChain + LangGraph agent logic (LLM + Spoonacular API)
-│   ├── config.py            # API key + env configuration
-│   ├── main.py              # FastAPI app entry point (chat + conversation routes)
-│   ├── requirements.txt     # Backend dependencies
-│   └── test_agent.py        # Local agent test script
-│
-├── db/
-│   ├── database.py          # SQLAlchemy database setup
-│   ├── models.py            # Conversation history models
-│   ├── setup_db.py          # Create tables
-│   └── test_db.py           # DB verification
-│
-├── frontend/
-│   ├── index.html           # App entry page (🧑‍🍳 favicon)
-│   ├── src/
-│   │   ├── api.js           # Axios calls to FastAPI
-│   │   ├── App.jsx          # Root app logic
-│   │   ├── components/
-│   │   │   ├── ChatWindow.jsx
-│   │   │   ├── MessageInput.jsx
-│   │   │   ├── MessageBubble.jsx
-│   │   │   └── RecipeCard.jsx
-│   │   └── main.jsx         # React entry point
-│   └── tailwind.config.js   # Tailwind setup
-│
-├── .env                     # API keys + database URL
-├── .env.example             # Example environment file
-├── setup.sh                 # Install dependencies & initialize DB
-├── start_backend.sh         # Run FastAPI backend
-├── start_frontend.sh        # Run React frontend (Vite dev)
-└── README.md
+│   ├── main.py           # FastAPI routes
+│   ├── agent.py          # LangGraph workflow (search → LLM reply)
+│   ├── spoonacular.py    # Spoonacular client and error handling
+│   └── config.py         # Settings from .env
+├── db/                   # SQLAlchemy engine, models, table setup
+├── frontend/             # React + Vite + Tailwind
+├── tests/                # Offline backend tests
+├── .env.example          # Copy to .env and add your keys
+├── requirements.in       # Direct dependencies
+├── requirements.txt      # Pinned versions, generated from requirements.in
+└── setup.sh, start_backend.sh, start_frontend.sh
 ```
 
 ---
@@ -71,7 +50,6 @@ recipeai-chatbot/
   - Step-by-step cooking instructions
   - Nutrition facts (calories, protein, carbs, fat)
   - Prep time and servings
-  - Similar recipe suggestions
 
 - **Beautiful UI**
   A clean, modern chat interface built with Tailwind CSS — shows recipe cards with images, facts, and clickable links.
@@ -89,104 +67,34 @@ recipeai-chatbot/
 
 ## ⚙️ Setup & Installation
 
-### 1️⃣ Clone & Configure Environment
+You need Python 3.10+ and Node.js 20.19+ or 22.12+. From the project root:
 
 ```bash
-git clone https://github.com/yourname/recipeai-chatbot.git
-cd recipeai-chatbot
+./setup.sh             # installs everything, creates .env and the database
+# add GROQ_API_KEY and SPOONACULAR_API_KEY to .env
+./start_backend.sh     # http://localhost:8000
+./start_frontend.sh    # http://localhost:5173 (second terminal)
 ```
 
-### 🧰 One-Command Setup (Recommended)
+### Manual setup
 
-The easiest way to get started is with the included `setup.sh` script, which installs **both backend and frontend**, sets up the **virtual environment**, installs dependencies, initializes the **database**, and prepares the environment file.
+Run the Python commands from the project root, not from `backend/`:
+
+```bash
+cp .env.example .env   # then add your keys
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements-dev.txt
+uvicorn backend.main:app --reload --port 8000
+```
+
+```bash
+cd frontend && npm ci && npm run dev
+```
+
+To update Python dependencies, edit `requirements.in` and run
+`uv pip compile --universal --python-version 3.10 --upgrade requirements.in -o requirements.txt`.
 
 ---
-
-```markdown
-chmod +x setup.sh
-./setup.sh
-```
-
-Once completed:
-
-- The backend environment will be ready.
-- The database will be initialized.
-- Frontend dependencies will be installed.
-- Your `.env` file will be created (if missing).
-
-You can then start the servers using:
-
-```bash
-./start_backend.sh
-./start_frontend.sh
-```
-
----
-
-### 🧩 Manual Setup (Alternative)
-
-## If you prefer to set everything up manually or want more control, follow these steps:
-
-Copy the example environment file and add your API keys:
-
-```bash
-cp .env.example .env
-```
-
-**Required in `.env`:**
-
-```
-OPENAI_API_KEY=your_openai_or_groq_key
-SPOONACULAR_API_KEY=your_spoonacular_key
-DATABASE_URL=sqlite:///./chat_history.db
-```
-
----
-
-### 2️⃣ Backend Setup
-
-Create and activate a virtual environment, install dependencies, and initialize the database:
-
-```bash
-cd backend
-python -m venv venv
-source venv/bin/activate   # On Windows: venv\Scripts\activate
-pip install -r requirements.txt
-python ../db/setup_db.py
-```
-
-Start the FastAPI backend server:
-
-```bash
-uvicorn main:app --reload --port 8000
-```
-
-By default, it runs at:
-👉 **[http://localhost:8000](http://localhost:8000)**
-
----
-
-### 3️⃣ Frontend Setup
-
-In a new terminal:
-
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-The React app will start at:
-👉 **[http://localhost:5173](http://localhost:5173)**
-
----
-
-✅ **At this point, both servers should be running:**
-
-- Backend → [http://localhost:8000](http://localhost:8000)
-- Frontend → [http://localhost:5173](http://localhost:5173)
-
-Open your browser, start chatting with the bot, and enjoy cooking! 🍳
 
 ## 🧠 Example Usage
 
@@ -201,7 +109,7 @@ The bot replies with:
 - Beautifully formatted recipe cards
 - Images
 - Nutrition facts
-- Similar recipes and article links
+- Links to the original recipes
 
 ---
 
@@ -217,17 +125,11 @@ The bot replies with:
 
 ## 🧪 Testing
 
-Test the backend agent:
-
 ```bash
-python backend/test_agent.py
+.venv/bin/python -m pytest
 ```
 
-Test the database:
-
-```bash
-python db/test_db.py
-```
+Tests use fake API replies and a temporary database, so they need no keys and use no quota.
 
 ---
 

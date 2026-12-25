@@ -1,2 +1,2 @@
-#!/bin/bash
-cd frontend && npm run dev
+#!/usr/bin/env bash
+cd "$(dirname "$0")/frontend" && exec npm run dev
