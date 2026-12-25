@@ -22,6 +22,8 @@ var/
 
 # Virtual Environment
 venv/
+.venv/
+.pytest_cache/
 ENV/
 
 # Database

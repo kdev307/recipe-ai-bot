@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import ChatWindow from "./components/ChatWindow";
 import MessageInput from "./components/MessageInput";
-import { getConversations, sendMessage } from "./api";
+import { errorMessage, getConversations, sendMessage } from "./api";
 
 function App() {
   const [messages, setMessages] = useState([]); // each: { text, sender, recipes? }
@@ -52,7 +52,7 @@ function App() {
       console.error(err);
       setMessages((m) => [
         ...m,
-        { text: "Sorry — couldn't reach the server.", sender: "bot" },
+        { text: errorMessage(err), sender: "bot" },
       ]);
     } finally {
       setLoading(false);
