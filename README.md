@@ -66,6 +66,10 @@ This project showcases how to integrate **LLMs** with **external APIs** (_Spoona
 - **Follow-up Questions**
   Understands messages like "the first one" from the last few turns.
 
+- **AI-Written Backup Recipes**
+  When Spoonacular has no match or its quota runs out, the AI writes a recipe. The card is
+  labelled "AI-written, not tested" and its nutrition is marked as an estimate.
+
 - **Private Chat History**
   Each browser sees only its own chats, for 90 days after its last message. No login needed.
 

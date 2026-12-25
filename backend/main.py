@@ -2,7 +2,7 @@ import logging
 from contextlib import asynccontextmanager
 from typing import Annotated
 
-from fastapi import Cookie, FastAPI, HTTPException, Request, Response
+from fastapi import Cookie, FastAPI, HTTPException, Path, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, StringConstraints
 from sqlalchemy.exc import SQLAlchemyError
@@ -50,19 +50,13 @@ class ChatRequest(BaseModel):
     ]
 
 
-class RecipeRef(BaseModel):
-    id: int
-    title: str | None
-    image: str | None
-
-
 class TurnResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
     user_message: str
     bot_response: str
-    recipes: list[RecipeRef]
+    recipes: list[dict]
 
 
 def check_limits(request: Request, session_id: int | None) -> None:
@@ -73,6 +67,13 @@ def check_limits(request: Request, session_id: int | None) -> None:
         raise HTTPException(429, "Too many requests. Please wait a minute.")
     if not ip_daily_limit.allow(ip):
         raise HTTPException(429, "You've reached today's limit. Please come back tomorrow.")
+
+
+def saved_recipe(recipe: dict) -> dict:
+    """AI-written recipes are ours to keep. Spoonacular allows only id, title and image."""
+    if recipe.get("aiWritten"):
+        return recipe
+    return {key: recipe[key] for key in ("id", "title", "image")}
 
 
 def load_turns(db, session_id: int, count: int) -> list[ChatTurn]:
@@ -126,10 +127,7 @@ def chat(body: ChatRequest, request: Request, response: Response, token: Session
                     session_id=session.id,
                     user_message=body.message,
                     bot_response=result["text"],
-                    recipes=[
-                        {"id": r["id"], "title": r["title"], "image": r["image"]}
-                        for r in result["recipes"]
-                    ],
+                    recipes=[saved_recipe(r) for r in result["recipes"]],
                 )
             )
             db.commit()
@@ -148,7 +146,7 @@ def history(token: SessionToken = None):
 
 
 @app.get("/recipes/{recipe_id}")
-def recipe_details(recipe_id: int, request: Request, token: SessionToken = None):
+def recipe_details(recipe_id: Annotated[int, Path(gt=0)], request: Request, token: SessionToken = None):
     """Reload a saved card. Limited to recipes in the caller's own chats, to protect the quota."""
     with SessionLocal() as db:
         session = find_session(db, token)

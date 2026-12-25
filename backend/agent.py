@@ -1,5 +1,6 @@
 """LangGraph workflow: decide what the user wants, fetch recipes if needed, then reply."""
 import logging
+import secrets
 from functools import lru_cache
 from typing import Any, Literal, TypedDict
 
@@ -10,7 +11,7 @@ from langgraph.graph import END, StateGraph
 from pydantic import BaseModel, Field
 
 from backend.config import GROQ_API_KEY, GROQ_MODEL
-from backend.spoonacular import get_recipe, search_recipes, strip_html
+from backend.spoonacular import QuotaExceededError, get_recipe, search_recipes, strip_html
 
 logger = logging.getLogger(__name__)
 
@@ -36,8 +37,42 @@ class Plan(BaseModel):
         description="For search: a short dish name or main ingredients, resolved using the chat, "
         "with no filler words. Otherwise empty."
     )
+    names_dish: bool = Field(
+        description="True if the user asks for a particular dish, e.g. 'besan chilla'. False for a "
+        "list of ingredients or a general idea."
+    )
     recipe_id: int = Field(description="For recipe: the id of the recipe shown. Otherwise 0.")
 
+
+class AiRecipe(BaseModel):
+    """A home-cooking recipe."""
+
+    is_food: bool = Field(description="False if the request is not for ordinary, safe food.")
+    title: str
+    minutes: int = Field(description="Total time in minutes.")
+    servings: int
+    ingredients: list[str] = Field(description="Each with its quantity, e.g. '200 g rice'.")
+    steps: list[str] = Field(description="Short, complete steps, without numbering.")
+    calories: int = Field(description="Estimated kcal per serving.")
+    protein_g: int = Field(description="Estimated grams per serving.")
+    carbs_g: int = Field(description="Estimated grams per serving.")
+    fat_g: int = Field(description="Estimated grams per serving.")
+
+
+AI_RECIPE_PROMPT = ChatPromptTemplate.from_messages(
+    [
+        (
+            "system",
+            "Write one authentic, practical home recipe for the request. Respect every dietary "
+            "need, allergy and ingredient limit mentioned in the chat. Include safe cooking "
+            "temperatures or doneness checks for meat, fish and eggs. Do not name a source.",
+        ),
+        (
+            "human",
+            "Chat so far:\n{history}\n\nLatest message: {user_message}\n\nDish or ingredients: {query}",
+        ),
+    ]
+)
 
 PLAN_PROMPT = ChatPromptTemplate.from_messages(
     [
@@ -81,6 +116,7 @@ class AgentState(TypedDict, total=False):
     history: list[dict[str, Any]]
     plan: Plan
     recipes: list[dict[str, Any]]
+    fallback_reason: str  # Set when the recipe was written by the AI.
     final_response: str
 
 
@@ -107,16 +143,18 @@ def ask_planner(message: str, history: list[dict]) -> Plan:
     )
 
 
+def _busy() -> AssistantBusyError:
+    logger.warning("Groq rate limit reached")
+    return AssistantBusyError("The assistant is busy right now. Please try again in a minute.")
+
+
 def make_plan(state: AgentState) -> AgentState:
     message, history = state["user_message"], state["history"]
-    fallback = Plan(action="search", query=message, recipe_id=0)
+    fallback = Plan(action="search", query=message, names_dish=False, recipe_id=0)
     try:
         plan = ask_planner(message, history)
     except groq.RateLimitError:  # Don't spend recipe quota on an unplanned search.
-        logger.warning("Groq rate limit reached")
-        raise AssistantBusyError(
-            "The assistant is busy right now. Please try again in a minute."
-        ) from None
+        raise _busy() from None
     except Exception as exc:  # A plain search is better than no answer.
         logger.error("Planning failed (model %s): %s", GROQ_MODEL, type(exc).__name__)
         return {"plan": fallback}
@@ -128,12 +166,73 @@ def make_plan(state: AgentState) -> AgentState:
     return {"plan": plan}
 
 
+def ask_ai_recipe(message: str, history: list[dict], query: str) -> AiRecipe:
+    writer = get_llm().with_structured_output(AiRecipe, method="function_calling")
+    return (AI_RECIPE_PROMPT | writer).invoke(
+        {"user_message": message, "history": _history_text(history), "query": query}
+    )
+
+
+def write_ai_recipe(state: AgentState) -> dict | None:
+    """Write a recipe the library can't provide, or return None if that isn't possible."""
+    try:
+        recipe = ask_ai_recipe(state["user_message"], state["history"], state["plan"].query)
+    except groq.RateLimitError:
+        raise _busy() from None
+    except Exception as exc:
+        logger.error("AI recipe failed (model %s): %s", GROQ_MODEL, type(exc).__name__)
+        return None
+    if not (recipe.is_food and recipe.ingredients and recipe.steps):
+        return None
+    return {
+        # Negative, so it can never be mistaken for a Spoonacular id.
+        "id": -1 - secrets.randbelow(2**31),
+        "aiWritten": True,
+        "title": recipe.title,
+        "image": None,
+        "sourceUrl": None,
+        "sourceName": None,
+        "readyInMinutes": recipe.minutes,
+        "servings": recipe.servings,
+        "summary": "",
+        "ingredients": recipe.ingredients,
+        "steps": recipe.steps,
+        "nutrition": {
+            "calories": str(recipe.calories),
+            "protein": f"{recipe.protein_g}g",
+            "carbs": f"{recipe.carbs_g}g",
+            "fat": f"{recipe.fat_g}g",
+        },
+    }
+
+
 def find_recipes(state: AgentState) -> AgentState:
     plan = state["plan"]
+    if plan.action == "answer":
+        return {"recipes": []}
     if plan.action == "recipe":
+        if plan.recipe_id < 0:  # AI-written recipes are saved in full with the chat.
+            shown = (r for t in state["history"] for r in t["recipes"])
+            return {"recipes": [next(r for r in shown if r["id"] == plan.recipe_id)]}
         return {"recipes": [get_recipe(plan.recipe_id)]}
-    if plan.action == "search":
-        return {"recipes": search_recipes(plan.query)}
+
+    quota_error = None
+    try:
+        recipes = search_recipes(plan.query, by_ingredients=not plan.names_dish)
+    except QuotaExceededError as exc:
+        recipes, quota_error = [], exc
+    if recipes:
+        return {"recipes": recipes}
+    recipe = write_ai_recipe(state)
+    if recipe:
+        reason = (
+            "The recipe library has reached its limit for now"
+            if quota_error
+            else "I couldn't find that in the recipe library"
+        )
+        return {"recipes": [recipe], "fallback_reason": reason}
+    if quota_error:
+        raise quota_error
     return {"recipes": []}
 
 
@@ -160,6 +259,11 @@ def write_reply(state: AgentState) -> AgentState:
     recipes, action = state["recipes"], state["plan"].action
     if action == "search" and not recipes:
         return {"final_response": NO_RESULTS}
+    if state.get("fallback_reason"):
+        return {
+            "final_response": f"{state['fallback_reason']}, so I wrote this one myself: "
+            f"**{recipes[0]['title']}**. It hasn't been tested, so check it as you cook."
+        }
     failed = LLM_FAILED if recipes else ANSWER_FAILED
     try:
         reply = (REPLY_PROMPT | get_llm()).invoke(

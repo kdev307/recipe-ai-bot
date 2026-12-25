@@ -142,18 +142,21 @@ def _normalize(info: dict) -> dict:
     }
 
 
-_cache: dict[str, tuple[float, list[dict]]] = {}
+_cache: dict[tuple[str, bool], tuple[float, list[dict]]] = {}
 
 
-def search_recipes(query: str) -> list[dict]:
-    """Return normalized recipes. [] means a genuine no-match; failures raise."""
+def search_recipes(query: str, by_ingredients: bool = True) -> list[dict]:
+    """Return normalized recipes. [] means a genuine no-match; failures raise.
+
+    by_ingredients also tries an ingredient match, which gives unrelated results for dish names.
+    """
     if RECIPE_CACHE_SECONDS <= 0:
-        return _search(query)
-    key, now = " ".join(query.lower().split()), time.monotonic()
+        return _search(query, by_ingredients)
+    key, now = (" ".join(query.lower().split()), by_ingredients), time.monotonic()
     for old in [k for k, (expires, _) in list(_cache.items()) if expires <= now]:
         _cache.pop(old, None)
     if key not in _cache:
-        _cache[key] = (now + RECIPE_CACHE_SECONDS, _search(query))
+        _cache[key] = (now + RECIPE_CACHE_SECONDS, _search(query, by_ingredients))
     return _cache[key][1]
 
 
@@ -161,7 +164,7 @@ def get_recipe(recipe_id: int) -> dict:
     return _normalize(_get(f"{recipe_id}/information", includeNutrition="true"))
 
 
-def _search(query: str) -> list[dict]:
+def _search(query: str, by_ingredients: bool) -> list[dict]:
     data = _get(
         "complexSearch",
         query=query,
@@ -172,7 +175,7 @@ def _search(query: str) -> list[dict]:
         fillIngredients="true",
     )
     results = data.get("results") or []
-    if not results:
+    if not results and by_ingredients:
         matches = _get(
             "findByIngredients",
             ingredients=query,

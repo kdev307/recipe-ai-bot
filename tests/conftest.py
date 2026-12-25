@@ -61,10 +61,12 @@ def plan(monkeypatch):
     """Choose the planner's decision and record the history it was given."""
     seen = []
 
-    def set_plan(action="search", query="", recipe_id=0):
+    def set_plan(action="search", query="", names_dish=False, recipe_id=0):
         def fake(message, history):
             seen.append(history)
-            return agent.Plan(action=action, query=query or message, recipe_id=recipe_id)
+            return agent.Plan(
+                action=action, query=query or message, names_dish=names_dish, recipe_id=recipe_id
+            )
 
         monkeypatch.setattr(agent, "ask_planner", fake)
         return seen

@@ -33,7 +33,8 @@ class ChatTurn(Base):
     session_id = Column(ForeignKey("chat_sessions.id"), index=True, nullable=False)
     user_message = Column(String, nullable=False)
     bot_response = Column(String, nullable=False)
-    # Only id, title and image: Spoonacular's terms forbid storing anything else.
+    # Library recipes: only id, title and image, as Spoonacular's terms require.
+    # AI-written recipes: everything.
     recipes = Column(JSON, nullable=False, default=list)
     created_at = Column(DateTime, nullable=False, default=utcnow)
 

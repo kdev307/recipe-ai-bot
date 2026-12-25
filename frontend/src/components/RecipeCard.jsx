@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronDown, Clock, ExternalLink, Users, UtensilsCrossed } from "lucide-react";
+import { ChevronDown, Clock, ExternalLink, Sparkles, Users, UtensilsCrossed } from "lucide-react";
 import { errorMessage, getRecipe } from "../api";
 
 const NUTRIENTS = [
@@ -47,6 +47,12 @@ export default function RecipeCard({ recipe: initial, number, startOpen = false 
 
   return (
     <article className="overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-leaf-200">
+      {recipe.aiWritten ? (
+        <p className="flex items-center gap-2 bg-yolk-200 px-4 py-3 text-sm font-semibold">
+          <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
+          AI-written, not tested
+        </p>
+      ) : (
       <div className="relative aspect-[3/2] bg-leaf-100">
         {recipe.image && !imageFailed ? (
           <img
@@ -66,6 +72,7 @@ export default function RecipeCard({ recipe: initial, number, startOpen = false 
           </span>
         )}
       </div>
+      )}
 
       <div className="px-4 pt-4">
         <h3 className="font-display text-lg font-bold leading-snug">{recipe.title}</h3>
@@ -105,6 +112,11 @@ export default function RecipeCard({ recipe: initial, number, startOpen = false 
               </div>
             ))}
           </dl>
+        )}
+        {recipe.aiWritten && (
+          <p className="mt-2 text-xs text-leaf-700">
+            Nutrition is a rough AI estimate per serving. Check every ingredient for allergies.
+          </p>
         )}
 
         <div className="mt-4">

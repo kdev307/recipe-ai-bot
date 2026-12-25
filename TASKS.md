@@ -34,6 +34,7 @@ Clearing cookies gives a new session, so per-session limits alone are not enough
 ### Chat
 
 - [x] Remember earlier messages so follow-ups like "first one" work
+- [x] Write a clearly labelled AI recipe when Spoonacular has no match or its quota runs out
 - [x] Save recipe cards so they survive a refresh (ID, title and image only, as the terms require; details load on request)
 
 ## Phase 3: Interface
