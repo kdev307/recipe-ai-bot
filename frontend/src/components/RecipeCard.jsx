@@ -1,153 +1,162 @@
-import { ExternalLink, Flame, Utensils, Soup, Leaf } from "lucide-react";
+import { useState } from "react";
+import { ChevronDown, Clock, ExternalLink, Users, UtensilsCrossed } from "lucide-react";
+import { errorMessage, getRecipe } from "../api";
 
-export default function RecipeCard({ recipe }) {
+const NUTRIENTS = [
+  ["calories", "kcal"],
+  ["protein", "protein"],
+  ["carbs", "carbs"],
+  ["fat", "fat"],
+];
+
+function Section({ title, open, children }) {
   return (
-    <div className="relative bg-white/80 backdrop-blur-xl border border-gray-100 rounded-3xl shadow-xl hover:shadow-2xl transition-all duration-500 overflow-hidden group">
-      {/* 🍳 Header Image with Overlay */}
-      <div className="relative h-64 overflow-hidden">
-        {recipe.image ? (
+    <details open={open} className="group border-t border-leaf-100">
+      <summary className="flex min-h-[2.75rem] cursor-pointer list-none items-center justify-between font-semibold [&::-webkit-details-marker]:hidden">
+        {title}
+        <ChevronDown
+          className="h-5 w-5 text-leaf-600 transition-transform group-open:rotate-180"
+          aria-hidden="true"
+        />
+      </summary>
+      <div className="pb-4 text-sm leading-relaxed">{children}</div>
+    </details>
+  );
+}
+
+export default function RecipeCard({ recipe: initial, number, startOpen = false }) {
+  const [recipe, setRecipe] = useState(initial);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [imageFailed, setImageFailed] = useState(false);
+  // Saved chats keep only the id, title and image, so details load on request.
+  const isSummary = !recipe.ingredients;
+  const nutrients = NUTRIENTS.filter(([key]) => recipe.nutrition?.[key]);
+
+  const loadDetails = async () => {
+    setLoading(true);
+    setError("");
+    try {
+      setRecipe(await getRecipe(recipe.id));
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <article className="overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-leaf-200">
+      <div className="relative aspect-[3/2] bg-leaf-100">
+        {recipe.image && !imageFailed ? (
           <img
             src={recipe.image}
-            alt={recipe.title}
-            className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-110"
+            alt=""
+            onError={() => setImageFailed(true)}
+            className="h-full w-full object-cover"
           />
         ) : (
-          <div className="w-full h-full bg-gradient-to-br from-gray-200 to-gray-300 flex items-center justify-center text-gray-500 text-sm">
-            No Image Available
+          <div className="flex h-full items-center justify-center text-leaf-600">
+            <UtensilsCrossed className="h-10 w-10" aria-hidden="true" />
           </div>
         )}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/30 to-transparent"></div>
+        {number && (
+          <span className="absolute left-3 top-3 flex h-8 w-8 items-center justify-center rounded-full bg-yolk-400 font-display font-bold">
+            {number}
+          </span>
+        )}
+      </div>
 
-        <div className="absolute bottom-4 left-5">
-          <h3 className="text-2xl font-extrabold text-white drop-shadow-lg leading-tight">
-            {recipe.title}
-          </h3>
-          {recipe.sourceUrl && (
-            <a
-              href={recipe.sourceUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-sm text-blue-200 hover:text-blue-100 mt-1 transition"
-            >
-              View Recipe <ExternalLink className="w-4 h-4" />
-            </a>
+      <div className="px-4 pt-4">
+        <h3 className="font-display text-lg font-bold leading-snug">{recipe.title}</h3>
+        {recipe.sourceUrl && (
+          <a
+            href={recipe.sourceUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mt-1 inline-flex items-center gap-1 text-sm text-tomato-700 underline underline-offset-2"
+          >
+            {recipe.sourceName || "Original recipe"}
+            <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+          </a>
+        )}
+
+        {(recipe.readyInMinutes || recipe.servings) && (
+          <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm text-leaf-700">
+            {recipe.readyInMinutes && (
+              <span className="inline-flex items-center gap-1.5">
+                <Clock className="h-4 w-4" aria-hidden="true" /> {recipe.readyInMinutes} min
+              </span>
+            )}
+            {recipe.servings && (
+              <span className="inline-flex items-center gap-1.5">
+                <Users className="h-4 w-4" aria-hidden="true" /> Serves {recipe.servings}
+              </span>
+            )}
+          </p>
+        )}
+
+        {nutrients.length > 0 && (
+          <dl className="mt-3 flex justify-between gap-2 rounded-lg bg-leaf-50 px-3 py-2">
+            {nutrients.map(([key, label]) => (
+              <div key={key} className="flex flex-col-reverse">
+                <dt className="text-xs text-leaf-700">{label}</dt>
+                <dd className="font-semibold tabular-nums">{recipe.nutrition[key]}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+
+        <div className="mt-4">
+          {isSummary && (
+            <div className="pb-4">
+              <button
+                type="button"
+                onClick={loadDetails}
+                disabled={loading}
+                className="min-h-[2.75rem] w-full rounded-lg bg-leaf-100 px-4 font-semibold hover:bg-leaf-200 disabled:text-leaf-700"
+              >
+                {loading ? "Loading..." : "Show ingredients and steps"}
+              </button>
+              {error && (
+                <p role="alert" className="mt-2 text-sm text-tomato-700">
+                  {error}
+                </p>
+              )}
+            </div>
+          )}
+
+          {recipe.ingredients?.length > 0 && (
+            <Section title={`Ingredients (${recipe.ingredients.length})`} open={startOpen}>
+              <ul className="space-y-1">
+                {recipe.ingredients.map((ingredient, i) => (
+                  <li key={i}>
+                    <label className="flex cursor-pointer items-start gap-2.5 py-1">
+                      <input
+                        type="checkbox"
+                        className="peer mt-0.5 h-4 w-4 shrink-0 accent-leaf-600"
+                      />
+                      <span className="peer-checked:text-leaf-700 peer-checked:line-through">
+                        {ingredient}
+                      </span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          )}
+
+          {recipe.steps?.length > 0 && (
+            <Section title={`Steps (${recipe.steps.length})`} open={startOpen}>
+              <ol className="list-decimal space-y-2 pl-5 marker:font-semibold marker:text-leaf-600">
+                {recipe.steps.map((step, i) => (
+                  <li key={i}>{step}</li>
+                ))}
+              </ol>
+            </Section>
           )}
         </div>
       </div>
-
-      {/* 🥗 Content Section */}
-      <div className="p-6 space-y-6">
-        {/* Quick Stats */}
-        <div className="flex flex-wrap gap-3 text-sm font-medium">
-          {recipe.readyInMinutes && (
-            <div className="flex items-center gap-2 bg-gradient-to-r from-orange-100 to-orange-50 text-orange-700 px-3 py-1.5 rounded-full shadow-sm">
-              <Flame className="w-4 h-4" /> {recipe.readyInMinutes} min
-            </div>
-          )}
-          {recipe.servings && (
-            <div className="flex items-center gap-2 bg-gradient-to-r from-green-100 to-green-50 text-green-700 px-3 py-1.5 rounded-full shadow-sm">
-              <Utensils className="w-4 h-4" /> {recipe.servings} servings
-            </div>
-          )}
-        </div>
-
-        {/* Nutrition Info */}
-        {recipe.nutrition && (
-          <div className="grid grid-cols-4 gap-3 text-center text-xs font-medium">
-            {recipe.nutrition.calories && (
-              <div className="py-3 rounded-xl bg-gradient-to-br from-blue-50 to-blue-100 text-blue-800 shadow-sm">
-                <p className="uppercase text-[10px] tracking-wide">Calories</p>
-                <p className="text-base font-bold">
-                  {recipe.nutrition.calories}
-                </p>
-              </div>
-            )}
-            {recipe.nutrition.protein && (
-              <div className="py-3 rounded-xl bg-gradient-to-br from-green-50 to-green-100 text-green-800 shadow-sm">
-                <p className="uppercase text-[10px] tracking-wide">Protein</p>
-                <p className="text-base font-bold">
-                  {recipe.nutrition.protein}
-                </p>
-              </div>
-            )}
-            {recipe.nutrition.carbs && (
-              <div className="py-3 rounded-xl bg-gradient-to-br from-yellow-50 to-yellow-100 text-yellow-800 shadow-sm">
-                <p className="uppercase text-[10px] tracking-wide">Carbs</p>
-                <p className="text-base font-bold">{recipe.nutrition.carbs}</p>
-              </div>
-            )}
-            {recipe.nutrition.fat && (
-              <div className="py-3 rounded-xl bg-gradient-to-br from-red-50 to-red-100 text-red-800 shadow-sm">
-                <p className="uppercase text-[10px] tracking-wide">Fat</p>
-                <p className="text-base font-bold">{recipe.nutrition.fat}</p>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Ingredients */}
-        {recipe.ingredients?.length > 0 && (
-          <div>
-            <h4 className="flex items-center gap-2 font-semibold text-gray-800 mb-2 text-lg">
-              <Soup className="w-5 h-5 text-orange-500" /> Ingredients
-            </h4>
-            <ul className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm text-gray-700">
-              {recipe.ingredients.map((ing, i) => (
-                <li
-                  key={i}
-                  className="flex items-center gap-2 bg-gray-50 px-2 py-1.5 rounded-lg hover:bg-gray-100 transition"
-                >
-                  {/* <span className="text-gray-400">•</span> */}
-                  {ing}
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-
-        {/* Steps */}
-        {recipe.steps?.length > 0 && (
-          <div>
-            <h4 className="flex items-center gap-2 font-semibold text-gray-800 mb-2 text-lg">
-              <Leaf className="w-5 h-5 text-green-600" /> Steps
-            </h4>
-            <ol className="list-decimal list-inside text-sm text-gray-700 space-y-1">
-              {recipe.steps.map((st, i) => (
-                <li
-                  key={i}
-                  className="bg-gray-50 p-2 rounded-md hover:bg-gray-100 transition"
-                >
-                  {st}
-                </li>
-              ))}
-            </ol>
-          </div>
-        )}
-
-        {/* Similar Recipes */}
-        {recipe.similar?.length > 0 && (
-          <div>
-            <h4 className="font-semibold text-gray-800 mb-2 text-lg">
-              Similar Recipes
-            </h4>
-            <div className="flex flex-wrap gap-2">
-              {recipe.similar.map((s) => (
-                <a
-                  key={s.id}
-                  href={`https://spoonacular.com/recipes/${s.title
-                    .toLowerCase()
-                    .replace(/\s+/g, "-")}-${s.id}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-xs bg-gradient-to-r from-gray-100 to-gray-200 hover:from-gray-200 hover:to-gray-300 text-gray-800 px-3 py-1.5 rounded-full transition-all shadow-sm"
-                >
-                  {s.title}
-                </a>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
-    </div>
+    </article>
   );
 }

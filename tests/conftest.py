@@ -11,12 +11,13 @@ import requests
 from fastapi.testclient import TestClient
 from langchain_core.language_models import FakeListChatModel
 
-from backend import agent, main
+from backend import agent, main, spoonacular
+from db.database import Base, engine
 
 
 class FakeResponse:
-    def __init__(self, body=None, status=200):
-        self.body, self.status_code = body, status
+    def __init__(self, body=None, status=200, headers=None):
+        self.body, self.status_code, self.headers = body, status, headers or {}
 
     def json(self):
         return self.body
@@ -26,11 +27,12 @@ class FakeSpoonacular:
     """Replies per endpoint; a reply may be a FakeResponse or an exception."""
 
     def __init__(self):
-        self.replies, self.calls = {}, []
+        self.replies, self.calls, self.params = {}, [], []
 
     def get(self, url, params, timeout):
-        path = url.rsplit("/", 1)[1]
+        path = url.split("/recipes/", 1)[1]
         self.calls.append(path)
+        self.params.append(params)
         reply = self.replies[path]
         if isinstance(reply, Exception):
             raise reply
@@ -45,7 +47,34 @@ def spoon(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def llm(monkeypatch):
+def clean_state(monkeypatch):
+    monkeypatch.setattr(spoonacular, "MIN_INTERVAL_SECONDS", 0)
+    monkeypatch.setattr(spoonacular, "_next_call", 0.0)
+    for limiter in (main.session_limit, main.ip_limit, main.ip_daily_limit):
+        limiter.reset()
+    Base.metadata.drop_all(engine)
+    Base.metadata.create_all(engine)
+
+
+@pytest.fixture
+def plan(monkeypatch):
+    """Choose the planner's decision and record the history it was given."""
+    seen = []
+
+    def set_plan(action="search", query="", recipe_id=0):
+        def fake(message, history):
+            seen.append(history)
+            return agent.Plan(action=action, query=query or message, recipe_id=recipe_id)
+
+        monkeypatch.setattr(agent, "ask_planner", fake)
+        return seen
+
+    set_plan()
+    return set_plan
+
+
+@pytest.fixture(autouse=True)
+def llm(monkeypatch, plan):
     monkeypatch.setattr(agent, "get_llm", lambda: FakeListChatModel(responses=["Try the pasta!"]))
 
 

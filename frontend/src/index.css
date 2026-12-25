@@ -1,3 +1,50 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    @apply bg-leaf-50 font-sans text-leaf-900 antialiased;
+  }
+  :focus-visible {
+    @apply outline outline-2 outline-offset-2 outline-tomato-600;
+  }
+}
+
+@layer components {
+  /* The torn edge of a kitchen order slip. */
+  .order-slip {
+    --tooth: 10px;
+    padding-bottom: calc(0.75rem + var(--tooth) / 2);
+    -webkit-mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg)
+      50% / var(--tooth) 100%;
+    mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% /
+      var(--tooth) 100%;
+  }
+  .steam {
+    animation: steam 1.8s ease-in-out infinite;
+  }
+}
+
+@keyframes steam {
+  0%,
+  100% {
+    opacity: 0.2;
+    transform: translateY(2px);
+  }
+  50% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .steam {
+    animation: none;
+  }
+}

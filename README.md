@@ -6,6 +6,8 @@ This project showcases how to integrate **LLMs** with **external APIs** (_Spoona
 
 ---
 
+![The RecipeAI start screen, with ingredients to pick from](docs/welcome.png)
+
 ## 🏗️ Tech Stack
 
 | Layer           | Technology                                 |
@@ -24,7 +26,9 @@ This project showcases how to integrate **LLMs** with **external APIs** (_Spoona
 ```
 ├── backend/
 │   ├── main.py           # FastAPI routes
-│   ├── agent.py          # LangGraph workflow (search → LLM reply)
+│   ├── agent.py          # LangGraph workflow (plan → recipes → LLM reply)
+│   ├── sessions.py       # Private browser sessions
+│   ├── limits.py         # Rate limits and daily API budget
 │   ├── spoonacular.py    # Spoonacular client and error handling
 │   └── config.py         # Settings from .env
 ├── db/                   # SQLAlchemy engine, models, table setup
@@ -51,14 +55,19 @@ This project showcases how to integrate **LLMs** with **external APIs** (_Spoona
   - Nutrition facts (calories, protein, carbs, fat)
   - Prep time and servings
 
-- **Beautiful UI**
-  A clean, modern chat interface built with Tailwind CSS — shows recipe cards with images, facts, and clickable links.
+- **Made for the Kitchen**
+  Tap the ingredients you have to get suggestions. Numbered recipe cards show time, servings and
+  nutrition, with ingredients you can tick off and steps you can open while cooking. Works on
+  phones, and offers a retry when something goes wrong.
 
 - **Hybrid Intelligence**
   Uses **Spoonacular API** for factual data and **LLM** for natural, context-aware responses.
 
-- **Persistent Conversations**
-  Stores user messages and bot replies in SQLite or PostgreSQL.
+- **Follow-up Questions**
+  Understands messages like "the first one" from the last few turns.
+
+- **Private Chat History**
+  Each browser sees only its own chats, for 90 days after its last message. No login needed.
 
 - **Extensible Agent Graph**
   Built with **LangGraph**, so you can easily add more tools (e.g., restaurant finder, calorie calculator, wine pairing).
@@ -106,7 +115,7 @@ You can ask:
 
 The bot replies with:
 
-- Beautifully formatted recipe cards
+- Recipe cards you can cook from
 - Images
 - Nutrition facts
 - Links to the original recipes
@@ -118,8 +127,24 @@ The bot replies with:
 | Method | Endpoint                   | Description                                         |
 | ------ | -------------------------- | --------------------------------------------------- |
 | `GET`  | `/`                        | Health check                                        |
-| `GET`  | `/conversations/{user_id}` | Retrieve chat history                               |
+| `GET`  | `/history`                 | This browser's saved chats                          |
+| `GET`  | `/recipes/{recipe_id}`     | Reload details for a recipe in this browser's chats |
 | `POST` | `/chat`                    | Send a message and receive LLM + API-enhanced reply |
+
+---
+
+## 🔒 Limits, Storage & Deployment
+
+- **Spoonacular terms:** only a recipe's ID, title and image URL may be stored. Saved cards reload
+  their details on request. Caching needs Spoonacular's written permission, so it is off unless
+  you set `RECIPE_CACHE_SECONDS` (3600 at most). The free plan also requires a backlink, which is
+  in the app footer.
+- **Limits:** requests are limited per session and per IP address, and `SPOONACULAR_DAILY_POINTS`
+  caps the total daily spend. The rate limits are held in memory, so run a single server process.
+- **Production:** serve over HTTPS and set `COOKIE_SECURE=true`. Behind a proxy, configure
+  uvicorn's `--forwarded-allow-ips`, or every visitor will share one IP limit.
+
+See `.env.example` for all settings.
 
 ---
 
