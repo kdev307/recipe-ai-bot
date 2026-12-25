@@ -6,7 +6,27 @@ This project showcases how to integrate **LLMs** with **external APIs** (_Spoona
 
 ---
 
-![The RecipeAI start screen, with ingredients to pick from](docs/welcome.png)
+## 📸 Screenshots
+
+### Pick what's in your kitchen
+
+![Start screen with chicken and rice picked from lists of ingredients](docs/screenshots/start.png)
+
+### Get recipes you can cook from
+
+![Chat reply recommending three chicken and rice recipes, with numbered cards showing photos, time, servings and nutrition](docs/screenshots/recipes.jpg)
+
+### AI-written recipes when the library has none
+
+![Aloo paratha recipe card labelled "AI-written, not tested", with ingredients to tick off](docs/screenshots/ai-recipe.png)
+
+### On a phone
+
+<img src="docs/screenshots/phone.jpg" alt="Recipe cards stacked in the phone layout" width="300" />
+
+_Library recipes and photos in these screenshots are from [Foodista](https://www.foodista.com), via the [spoonacular API](https://spoonacular.com/food-api)._
+
+---
 
 ## 🏗️ Tech Stack
 
@@ -34,6 +54,7 @@ This project showcases how to integrate **LLMs** with **external APIs** (_Spoona
 ├── db/                   # SQLAlchemy engine, models, table setup
 ├── frontend/             # React + Vite + Tailwind
 ├── tests/                # Offline backend tests
+├── docs/screenshots/     # Images used in this README
 ├── .env.example          # Copy to .env and add your keys
 ├── requirements.in       # Direct dependencies
 ├── requirements.txt      # Pinned versions, generated from requirements.in
@@ -116,6 +137,7 @@ You can ask:
 - “Give me a recipe for chicken with rice”
 - “How can I make something with chickpeas and onions?”
 - “Show me healthy breakfast options”
+- “How long does the second one take?”
 
 The bot replies with:
 
@@ -169,7 +191,6 @@ Tests use fake API replies and a temporary database, so they need no keys and us
 - 🧑‍💻 User authentication
 - ☁️ Cloud deployment with Docker & Gunicorn
 - 🎙️ Voice input/output
-- ⚡ Redis caching for faster API lookups
 
 ---
 
