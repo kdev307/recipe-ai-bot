@@ -2,17 +2,22 @@
 import html
 import logging
 import re
+import threading
+import time
 from typing import Any
 
 import requests
 
-from backend.config import SPOONACULAR_API_KEY
+from backend.config import RECIPE_CACHE_SECONDS, SPOONACULAR_API_KEY
+from backend.limits import budget_left, record_usage
 
 logger = logging.getLogger(__name__)
 
 BASE_URL = "https://api.spoonacular.com/recipes"
 RESULT_COUNT = 3
 TIMEOUT_SECONDS = 12
+MIN_INTERVAL_SECONDS = 1.05  # The free plan allows one request per second.
+QUOTA_MESSAGE = "The recipe service has reached its usage limit. Please try again later."
 
 
 class RecipeServiceError(Exception):
@@ -32,7 +37,31 @@ def strip_html(text: str | None) -> str:
     return re.sub(r"\n\s+\n", "\n\n", text).strip()
 
 
+_pace_lock = threading.Lock()
+_next_call = 0.0
+
+
+def _wait_for_turn() -> None:
+    global _next_call
+    with _pace_lock:
+        now = time.monotonic()
+        start = max(now, _next_call)
+        _next_call = start + MIN_INTERVAL_SECONDS
+    time.sleep(start - now)
+
+
+def _header_number(resp: requests.Response, name: str, default: float) -> float:
+    try:
+        return float(resp.headers.get(name, default))
+    except ValueError:
+        return default
+
+
 def _get(path: str, **params: Any) -> Any:
+    if not budget_left():
+        logger.warning("Daily Spoonacular budget reached")
+        raise QuotaExceededError(QUOTA_MESSAGE)
+    _wait_for_turn()
     # Never log the exception text or URL: both contain the API key.
     try:
         resp = requests.get(
@@ -46,11 +75,13 @@ def _get(path: str, **params: Any) -> Any:
             "The recipe service can't be reached right now. Please try again shortly."
         ) from None
 
+    record_usage(
+        _header_number(resp, "X-API-Quota-Request", 1 if resp.status_code == 200 else 0),
+        _header_number(resp, "X-API-Quota-Used", 0),
+    )
     if resp.status_code in (402, 429):
         logger.error("Spoonacular %s: quota or rate limit (HTTP %s)", path, resp.status_code)
-        raise QuotaExceededError(
-            "The recipe service has reached its usage limit. Please try again later."
-        )
+        raise QuotaExceededError(QUOTA_MESSAGE)
     if resp.status_code != 200:
         logger.error("Spoonacular %s: HTTP %s", path, resp.status_code)
         raise RecipeServiceError("The recipe service returned an error. Please try again later.")
@@ -97,6 +128,7 @@ def _normalize(info: dict) -> dict:
         "image": info.get("image")
         or (f"https://img.spoonacular.com/recipes/{rid}-636x393.jpg" if rid else None),
         "sourceUrl": info.get("sourceUrl") or info.get("spoonacularSourceUrl"),
+        "sourceName": info.get("sourceName") or info.get("creditsText"),
         "readyInMinutes": info.get("readyInMinutes"),
         "servings": info.get("servings"),
         "summary": strip_html(info.get("summary")),
@@ -110,8 +142,29 @@ def _normalize(info: dict) -> dict:
     }
 
 
-def search_recipes(query: str) -> list[dict]:
-    """Return normalized recipes. [] means a genuine no-match; failures raise."""
+_cache: dict[tuple[str, bool], tuple[float, list[dict]]] = {}
+
+
+def search_recipes(query: str, by_ingredients: bool = True) -> list[dict]:
+    """Return normalized recipes. [] means a genuine no-match; failures raise.
+
+    by_ingredients also tries an ingredient match, which gives unrelated results for dish names.
+    """
+    if RECIPE_CACHE_SECONDS <= 0:
+        return _search(query, by_ingredients)
+    key, now = (" ".join(query.lower().split()), by_ingredients), time.monotonic()
+    for old in [k for k, (expires, _) in list(_cache.items()) if expires <= now]:
+        _cache.pop(old, None)
+    if key not in _cache:
+        _cache[key] = (now + RECIPE_CACHE_SECONDS, _search(query, by_ingredients))
+    return _cache[key][1]
+
+
+def get_recipe(recipe_id: int) -> dict:
+    return _normalize(_get(f"{recipe_id}/information", includeNutrition="true"))
+
+
+def _search(query: str, by_ingredients: bool) -> list[dict]:
     data = _get(
         "complexSearch",
         query=query,
@@ -122,7 +175,7 @@ def search_recipes(query: str) -> list[dict]:
         fillIngredients="true",
     )
     results = data.get("results") or []
-    if not results:
+    if not results and by_ingredients:
         matches = _get(
             "findByIngredients",
             ingredients=query,

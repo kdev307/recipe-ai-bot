@@ -1,93 +1,99 @@
-import { useState, useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { ChefHat } from "lucide-react";
 import ChatWindow from "./components/ChatWindow";
 import MessageInput from "./components/MessageInput";
-import { errorMessage, getConversations, sendMessage } from "./api";
+import Welcome from "./components/Welcome";
+import { errorMessage, getHistory, sendMessage } from "./api";
 
-function App() {
-  const [messages, setMessages] = useState([]); // each: { text, sender, recipes? }
+export default function App() {
+  // Each message: { text, sender, recipes?, retry? }
+  const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(false);
-  const userId = "anonymous";
-  const chatRef = useRef(null);
+  const [ready, setReady] = useState(false);
+  const scrollRef = useRef(null);
 
-  // Load saved conversations
   useEffect(() => {
-    async function load() {
-      try {
-        const convs = await getConversations(userId);
-        const msgs = convs.flatMap((c) => [
-          { text: c.user_message, sender: "user" },
-          { text: c.bot_response, sender: "bot" },
-        ]);
-        setMessages(msgs);
-      } catch (e) {
-        console.warn("Could not load conversations", e);
-      }
-    }
-    load();
+    getHistory()
+      .then((turns) =>
+        // Keep anything sent while the history was loading.
+        setMessages((current) => [
+          ...turns.flatMap((t) => [
+            { text: t.user_message, sender: "user" },
+            { text: t.bot_response, sender: "bot", recipes: t.recipes },
+          ]),
+          ...current,
+        ])
+      )
+      .catch((err) => console.warn("Could not load chat history", err))
+      .finally(() => setReady(true));
   }, []);
 
-  // Scroll to bottom whenever messages update
+  // Bring the newest question to the top, so its answer reads from the start.
   useEffect(() => {
-    if (chatRef.current) {
-      chatRef.current.scrollTop = chatRef.current.scrollHeight;
-    }
+    const questions = scrollRef.current?.querySelectorAll("[data-sender=user]");
+    questions?.[questions.length - 1]?.scrollIntoView({ block: "start" });
   }, [messages, loading]);
 
-  // Handle message send
-  const handleSend = async (msg) => {
-    setMessages((m) => [...m, { text: msg, sender: "user" }]);
+  const ask = async (text) => {
     setLoading(true);
-
     try {
-      const res = await sendMessage(userId, msg); // { text, recipes }
-      setMessages((m) => [
-        ...m,
-        {
-          text: res.text || "No response received.",
-          sender: "bot",
-          recipes: res.recipes || [],
-        },
-      ]);
+      const reply = await sendMessage(text);
+      setMessages((m) => [...m, { text: reply.text, sender: "bot", recipes: reply.recipes }]);
     } catch (err) {
-      console.error(err);
-      setMessages((m) => [
-        ...m,
-        { text: errorMessage(err), sender: "bot" },
-      ]);
+      setMessages((m) => [...m, { text: errorMessage(err), sender: "bot", retry: text }]);
     } finally {
       setLoading(false);
     }
   };
 
+  const send = (text) => {
+    setMessages((m) => [...m, { text, sender: "user" }]);
+    ask(text);
+  };
+
+  const retry = (text) => {
+    setMessages((m) => m.slice(0, -1));
+    ask(text);
+  };
+
   return (
-    <div className="min-h-screen bg-gradient-to-b from-gray-50 to-white flex items-center justify-center p-4">
-      <div
-        className="w-full max-w-4xl bg-white shadow-xl rounded-2xl overflow-hidden flex flex-col"
-        style={{ height: "88vh" }}
-      >
-        {/* Header */}
-        <header className="p-4 border-b bg-white/70 backdrop-blur">
-          <h1 className="text-2xl font-semibold text-gray-800">
-            🍳 Recipe Chatbot
-          </h1>
-          <p className="text-sm text-gray-500">
-            Complete recipes, ingredients, steps & nutrition — powered by
-            Spoonacular + LLM
+    <div className="flex h-dvh flex-col">
+      <header className="bg-leaf-900 text-white">
+        <div className="mx-auto flex max-w-5xl items-center gap-3 px-4 py-3">
+          <ChefHat className="h-7 w-7 text-yolk-400" aria-hidden="true" />
+          <h1 className="font-display text-xl font-bold">RecipeAI</h1>
+          <p className="ml-auto hidden text-sm text-leaf-100 sm:block">
+            Your kitchen helper
           </p>
-        </header>
-
-        {/* Chat Area */}
-        <div ref={chatRef} className="flex-1 overflow-y-auto">
-          <ChatWindow messages={messages} loading={loading} />
         </div>
+      </header>
 
-        {/* Input */}
-        <div className="border-t bg-gray-50">
-          <MessageInput onSend={handleSend} disabled={loading} />
+      <main ref={scrollRef} className="flex-1 overflow-y-auto">
+        {messages.length > 0 ? (
+          <ChatWindow messages={messages} loading={loading} onRetry={retry} />
+        ) : (
+          ready && <Welcome onSend={send} />
+        )}
+      </main>
+
+      <footer className="border-t border-leaf-200 bg-white">
+        <div className="mx-auto max-w-5xl px-4 pb-3 pt-3">
+          <MessageInput onSend={send} disabled={loading} />
+          <p className="mt-2 text-xs leading-relaxed text-leaf-700">
+            Check ingredients for allergies; nutrition is estimated. Chats stay in this browser
+            until its cookies are cleared, and anyone using it can see them. Recipes from the{" "}
+            <a
+              href="https://spoonacular.com/food-api"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline"
+            >
+              spoonacular API
+            </a>
+            .
+          </p>
         </div>
-      </div>
+      </footer>
     </div>
   );
 }
-
-export default App;

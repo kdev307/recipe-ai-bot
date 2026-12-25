@@ -6,6 +6,28 @@ This project showcases how to integrate **LLMs** with **external APIs** (_Spoona
 
 ---
 
+## 📸 Screenshots
+
+### Pick what's in your kitchen
+
+![Start screen with chicken and rice picked from lists of ingredients](docs/screenshots/start.png)
+
+### Get recipes you can cook from
+
+![Chat reply recommending three chicken and rice recipes, with numbered cards showing photos, time, servings and nutrition](docs/screenshots/recipes.jpg)
+
+### AI-written recipes when the library has none
+
+![Aloo paratha recipe card labelled "AI-written, not tested", with ingredients to tick off](docs/screenshots/ai-recipe.png)
+
+### On a phone
+
+<img src="docs/screenshots/phone.jpg" alt="Recipe cards stacked in the phone layout" width="300" />
+
+_Library recipes and photos in these screenshots are from [Foodista](https://www.foodista.com), via the [spoonacular API](https://spoonacular.com/food-api)._
+
+---
+
 ## 🏗️ Tech Stack
 
 | Layer           | Technology                                 |
@@ -24,12 +46,15 @@ This project showcases how to integrate **LLMs** with **external APIs** (_Spoona
 ```
 ├── backend/
 │   ├── main.py           # FastAPI routes
-│   ├── agent.py          # LangGraph workflow (search → LLM reply)
+│   ├── agent.py          # LangGraph workflow (plan → recipes → LLM reply)
+│   ├── sessions.py       # Private browser sessions
+│   ├── limits.py         # Rate limits and daily API budget
 │   ├── spoonacular.py    # Spoonacular client and error handling
 │   └── config.py         # Settings from .env
 ├── db/                   # SQLAlchemy engine, models, table setup
 ├── frontend/             # React + Vite + Tailwind
 ├── tests/                # Offline backend tests
+├── docs/screenshots/     # Images used in this README
 ├── .env.example          # Copy to .env and add your keys
 ├── requirements.in       # Direct dependencies
 ├── requirements.txt      # Pinned versions, generated from requirements.in
@@ -51,14 +76,23 @@ This project showcases how to integrate **LLMs** with **external APIs** (_Spoona
   - Nutrition facts (calories, protein, carbs, fat)
   - Prep time and servings
 
-- **Beautiful UI**
-  A clean, modern chat interface built with Tailwind CSS — shows recipe cards with images, facts, and clickable links.
+- **Made for the Kitchen**
+  Tap the ingredients you have to get suggestions. Numbered recipe cards show time, servings and
+  nutrition, with ingredients you can tick off and steps you can open while cooking. Works on
+  phones, and offers a retry when something goes wrong.
 
 - **Hybrid Intelligence**
   Uses **Spoonacular API** for factual data and **LLM** for natural, context-aware responses.
 
-- **Persistent Conversations**
-  Stores user messages and bot replies in SQLite or PostgreSQL.
+- **Follow-up Questions**
+  Understands messages like "the first one" from the last few turns.
+
+- **AI-Written Backup Recipes**
+  When Spoonacular has no match or its quota runs out, the AI writes a recipe. The card is
+  labelled "AI-written, not tested" and its nutrition is marked as an estimate.
+
+- **Private Chat History**
+  Each browser sees only its own chats, for 90 days after its last message. No login needed.
 
 - **Extensible Agent Graph**
   Built with **LangGraph**, so you can easily add more tools (e.g., restaurant finder, calorie calculator, wine pairing).
@@ -103,10 +137,11 @@ You can ask:
 - “Give me a recipe for chicken with rice”
 - “How can I make something with chickpeas and onions?”
 - “Show me healthy breakfast options”
+- “How long does the second one take?”
 
 The bot replies with:
 
-- Beautifully formatted recipe cards
+- Recipe cards you can cook from
 - Images
 - Nutrition facts
 - Links to the original recipes
@@ -118,8 +153,24 @@ The bot replies with:
 | Method | Endpoint                   | Description                                         |
 | ------ | -------------------------- | --------------------------------------------------- |
 | `GET`  | `/`                        | Health check                                        |
-| `GET`  | `/conversations/{user_id}` | Retrieve chat history                               |
+| `GET`  | `/history`                 | This browser's saved chats                          |
+| `GET`  | `/recipes/{recipe_id}`     | Reload details for a recipe in this browser's chats |
 | `POST` | `/chat`                    | Send a message and receive LLM + API-enhanced reply |
+
+---
+
+## 🔒 Limits, Storage & Deployment
+
+- **Spoonacular terms:** only a recipe's ID, title and image URL may be stored. Saved cards reload
+  their details on request. Caching needs Spoonacular's written permission, so it is off unless
+  you set `RECIPE_CACHE_SECONDS` (3600 at most). The free plan also requires a backlink, which is
+  in the app footer.
+- **Limits:** requests are limited per session and per IP address, and `SPOONACULAR_DAILY_POINTS`
+  caps the total daily spend. The rate limits are held in memory, so run a single server process.
+- **Production:** serve over HTTPS and set `COOKIE_SECURE=true`. Behind a proxy, configure
+  uvicorn's `--forwarded-allow-ips`, or every visitor will share one IP limit.
+
+See `.env.example` for all settings.
 
 ---
 
@@ -140,7 +191,6 @@ Tests use fake API replies and a temporary database, so they need no keys and us
 - 🧑‍💻 User authentication
 - ☁️ Cloud deployment with Docker & Gunicorn
 - 🎙️ Voice input/output
-- ⚡ Redis caching for faster API lookups
 
 ---
 

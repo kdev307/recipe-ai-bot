@@ -1,5 +1,6 @@
 fastapi
 uvicorn
+groq
 langchain-core
 langchain-groq
 langgraph

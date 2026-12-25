@@ -1,3 +1,5 @@
+import groq
+import httpx
 import pytest
 import requests
 
@@ -23,8 +25,8 @@ RECIPE = {
 }
 
 
-def ask(client, message="pasta", user="anonymous"):
-    return client.post("/chat", json={"message": message, "user_id": user})
+def ask(client, message="pasta"):
+    return client.post("/chat", json={"message": message})
 
 
 def test_successful_search_uses_one_api_call(client, spoon):
@@ -92,7 +94,7 @@ def test_llm_failure_still_returns_recipes(client, spoon, monkeypatch):
 
 
 def test_unexpected_error_hides_internals(client, monkeypatch):
-    def broken(_):
+    def broken(*_):
         raise RuntimeError("secret detail")
 
     monkeypatch.setattr(main, "run_agent", broken)
@@ -107,9 +109,48 @@ def test_invalid_messages_rejected(client, spoon, message):
     assert spoon.calls == []
 
 
-def test_history_is_saved_in_order(client, spoon):
+def test_planner_failure_falls_back_to_search(client, spoon, monkeypatch):
+    def broken(*_):
+        raise RuntimeError("down")
+
+    monkeypatch.setattr(agent, "ask_planner", broken)
     spoon.replies["complexSearch"] = FakeResponse({"results": [RECIPE]})
-    ask(client, "first", "history-user")
-    ask(client, "second", "history-user")
-    rows = client.get("/conversations/history-user").json()
-    assert [r["user_message"] for r in rows] == ["first", "second"]
+    assert ask(client, "peas").status_code == 200
+    assert spoon.params[0]["query"] == "peas"
+
+
+def test_llm_rate_limit_does_not_spend_recipe_quota(client, spoon, monkeypatch):
+    def limited(*_):
+        response = httpx.Response(429, request=httpx.Request("POST", "https://x"))
+        raise groq.RateLimitError("limit", response=response, body=None)
+
+    monkeypatch.setattr(agent, "ask_planner", limited)
+    res = ask(client)
+    assert res.status_code == 503 and "busy" in res.json()["detail"]
+    assert spoon.calls == []
+
+
+def test_general_question_uses_no_quota(client, spoon, plan):
+    plan("answer")
+    body = ask(client, "hello").json()["response"]
+    assert body == {"text": "Try the pasta!", "recipes": []}
+    assert spoon.calls == []
+
+
+def test_follow_up_loads_recipe_already_shown(client, spoon, plan):
+    spoon.replies = {
+        "complexSearch": FakeResponse({"results": [RECIPE]}),
+        "7/information": FakeResponse(RECIPE),
+    }
+    ask(client)
+    seen = plan("recipe", recipe_id=7)
+    assert ask(client, "first one").json()["response"]["recipes"][0]["id"] == 7
+    assert spoon.calls == ["complexSearch", "7/information"]
+    assert seen[-1][0]["user_message"] == "pasta"
+
+
+def test_recipe_id_never_shown_is_not_fetched(client, spoon, plan):
+    plan("recipe", recipe_id=999)
+    spoon.replies["complexSearch"] = FakeResponse({"results": [RECIPE]})
+    ask(client)
+    assert spoon.calls == ["complexSearch"]

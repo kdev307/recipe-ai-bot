@@ -1,13 +1,15 @@
 // frontend/src/api.js
 import axios from 'axios';
 
-const API = 'http://localhost:8000';
+// withCredentials sends the private session cookie.
+const api = axios.create({ baseURL: 'http://localhost:8000', withCredentials: true });
 
-export const sendMessage = (userId, message) =>
-  axios.post(`${API}/chat`, { user_id: userId, message }).then(r => r.data.response);
+export const sendMessage = (message) =>
+  api.post('/chat', { message }).then(r => r.data.response);
 
-export const getConversations = (userId) =>
-  axios.get(`${API}/conversations/${userId}`).then(r => r.data);
+export const getHistory = () => api.get('/history').then(r => r.data);
+
+export const getRecipe = (id) => api.get(`/recipes/${id}`).then(r => r.data);
 
 // FastAPI sends a string `detail` for our own errors and a list for validation errors.
 export const errorMessage = (err) => {

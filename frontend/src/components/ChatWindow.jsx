@@ -1,28 +1,16 @@
 import Loader from "./Loader";
 import MessageBubble from "./MessageBubble";
-import RecipeCard from "./RecipeCard";
 
-export default function ChatWindow({ messages, recipes = [], loading }) {
+export default function ChatWindow({ messages, loading, onRetry }) {
   return (
-    <div className="h-[40rem] overflow-y-auto p-4 bg-gray-50 space-y-4">
+    <div className="mx-auto max-w-5xl space-y-6 px-4 py-6" role="log" aria-live="polite">
       {messages.map((m, i) => (
         <MessageBubble
           key={i}
-          text={m.text}
-          sender={m.sender}
-          recipes={m.recipes || []}
+          message={m}
+          onRetry={i === messages.length - 1 && !loading ? onRetry : undefined}
         />
       ))}
-
-      {/* Recipe Cards */}
-      {recipes.length > 0 && (
-        <div className="space-y-6">
-          {recipes.map((r) => (
-            <RecipeCard key={r.id} recipe={r} />
-          ))}
-        </div>
-      )}
-
       {loading && <Loader />}
     </div>
   );
