@@ -1,3 +1,5 @@
+import json
+
 import groq
 import httpx
 import pytest
@@ -25,8 +27,49 @@ RECIPE = {
 }
 
 
-def ask(client, message="pasta"):
-    return client.post("/chat", json={"message": message})
+class Reply:
+    """A finished chat stream. status_code is 503 or 500 when the stream ended in an error."""
+
+    def __init__(self, response):
+        self.response, self.headers, self.text = response, response.headers, response.text
+        self.status_code = response.status_code
+        self.events = []
+        if response.status_code != 200:
+            return
+        self.events = [json.loads(line) for line in response.text.splitlines()]
+        last = self.events[-1]
+        if last["type"] == "error":
+            self.status_code = 500 if "Something went wrong" in last["detail"] else 503
+
+    def json(self):
+        if self.status_code != 200:
+            return self.events[-1] if self.events else self.response.json()
+        recipes = [e["recipes"] for e in self.events if e["type"] == "recipes"]
+        assert len(recipes) <= 1
+        return {
+            "response": {
+                "text": self.events[-1]["text"],
+                "recipes": recipes[0] if recipes else [],
+            }
+        }
+
+    @property
+    def chat_id(self):
+        return self.events[0]["id"]
+
+
+def ask(client, message="pasta", chat_id="same"):
+    """Continue this client's latest chat, or pass chat_id=None to start a new one."""
+    if chat_id == "same":
+        chat_id = getattr(client, "chat_id", None)
+    reply = Reply(client.post("/chat", json={"message": message, "chat_id": chat_id}))
+    if reply.events:
+        client.chat_id = reply.chat_id
+    return reply
+
+
+def messages(client):
+    return client.get(f"/chats/{client.chat_id}").json()
 
 
 def test_successful_search_uses_one_api_call(client, spoon):

@@ -3,7 +3,7 @@ import pytest
 
 from backend import agent
 from tests.conftest import FakeResponse
-from tests.test_chat import RECIPE, ask
+from tests.test_chat import RECIPE, ask, messages
 
 SATAY = RECIPE | {"id": 8, "title": "Chicken Satay", "extendedIngredients": [{"original": "3 tbsp peanut butter"}]}
 NO_LIST = RECIPE | {"id": 9, "title": "Mystery", "extendedIngredients": []}
@@ -110,7 +110,7 @@ def test_saved_cards_are_checked_against_newer_limits(client, spoon, plan, ai):
     plan("answer", allergies=["peanuts"])
     ask(client)
     assert client.get("/recipes/8").status_code == 409
-    saved = client.get("/history").json()[1]["recipes"][0]
+    saved = messages(client)[1]["recipes"][0]
     assert saved["conflict"] and "ingredients" not in saved
     for recipe_id in (8, ai_id):
         plan("recipe", recipe_id=recipe_id)

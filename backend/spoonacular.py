@@ -214,6 +214,19 @@ def get_recipe(recipe_id: int) -> dict:
     return _normalize(_get(f"{recipe_id}/information", includeNutrition="true"))
 
 
+def get_similar(recipe_id: int) -> list[dict]:
+    """Full recipes, because Spoonacular's similar list has no ingredients to check."""
+    matches = _get(f"{recipe_id}/similar", number=RESULT_COUNT) or []
+    return _get_many([m["id"] for m in matches if m.get("id")])
+
+
+def _get_many(ids: list[int]) -> list[dict]:
+    if not ids:
+        return []
+    found = _get("informationBulk", ids=",".join(map(str, ids)), includeNutrition="true")
+    return [_normalize(r) for r in found or []]
+
+
 def _search(
     query: str, ingredients: list[str], filters: dict[str, str], max_minutes: int
 ) -> list[dict]:
@@ -238,7 +251,5 @@ def _search(
             ranking=1,
             ignorePantry="true",
         )
-        ids = [str(m["id"]) for m in matches or [] if m.get("id")]
-        if ids:
-            results = _get("informationBulk", ids=",".join(ids), includeNutrition="true")
+        return _get_many([m["id"] for m in matches or [] if m.get("id")])
     return [_normalize(r) for r in results]

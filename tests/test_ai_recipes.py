@@ -5,7 +5,7 @@ import requests
 
 from backend import agent, spoonacular
 from tests.conftest import FakeResponse
-from tests.test_chat import ask
+from tests.test_chat import ask, messages
 
 CHILLA = agent.AiRecipe(
     is_food=True, title="Besan Chilla", minutes=20, servings=2,
@@ -77,7 +77,7 @@ def test_full_queue_uses_ai_recipe(client, spoon, writer, monkeypatch):
 
 def test_ai_recipe_is_saved_in_full_and_answers_follow_ups(client, spoon, plan, writer):
     recipe = ask(client, "chilla").json()["response"]["recipes"][0]
-    assert client.get("/history").json()[0]["recipes"] == [recipe]
+    assert messages(client)[0]["recipes"] == [recipe]
     calls = len(spoon.calls)
     plan("recipe", recipe_id=recipe["id"])
     assert ask(client, "how long?").json()["response"]["recipes"] == [recipe]

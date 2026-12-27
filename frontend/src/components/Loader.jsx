@@ -1,6 +1,6 @@
 import { CookingPot } from "lucide-react";
 
-export default function Loader() {
+export default function Loader({ writing = false }) {
   return (
     <div className="flex items-center gap-3 text-leaf-700" role="status">
       <span className="relative" aria-hidden="true">
@@ -15,7 +15,7 @@ export default function Loader() {
         </span>
         <CookingPot className="h-7 w-7" />
       </span>
-      Looking through the recipes...
+      {writing ? "Writing a few notes..." : "Looking through the recipes..."}
     </div>
   );
 }

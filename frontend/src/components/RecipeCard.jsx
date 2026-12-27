@@ -24,7 +24,13 @@ function Section({ title, open, children }) {
   );
 }
 
-export default function RecipeCard({ recipe: initial, number, startOpen = false }) {
+export default function RecipeCard({
+  recipe: initial,
+  number,
+  startOpen = false,
+  onSimilar, // Leave out to hide the option.
+  similarDisabled = false,
+}) {
   const [recipe, setRecipe] = useState(initial);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -172,6 +178,19 @@ export default function RecipeCard({ recipe: initial, number, startOpen = false 
                 ))}
               </ol>
             </Section>
+          )}
+
+          {onSimilar && !recipe.aiWritten && !recipe.conflict && (
+            <div className="border-t border-leaf-100 py-2">
+              <button
+                type="button"
+                onClick={() => onSimilar(recipe)}
+                disabled={similarDisabled}
+                className="min-h-[2.75rem] text-sm font-semibold text-tomato-700 underline underline-offset-4 disabled:opacity-50"
+              >
+                Show similar recipes
+              </button>
+            </div>
           )}
         </div>
       </div>

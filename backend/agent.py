@@ -1,4 +1,5 @@
 """LangGraph workflow: decide what the user wants, fetch recipes if needed, then reply."""
+import html
 import logging
 import re
 import secrets
@@ -154,6 +155,7 @@ class AgentState(TypedDict, total=False):
     history: list[dict[str, Any]]
     preferences: dict[str, list[str]]
     save_preferences: Callable[[dict], dict]
+    emit: Callable[[dict], None]  # Sends progress to the user.
     plan: Plan
     recipes: list[dict[str, Any]]
     final_response: str
@@ -406,13 +408,28 @@ def _finish(state: AgentState, text: str) -> str:
     return text
 
 
+def _partial(raw: str, state: AgentState) -> str:
+    """Clean text that is still being written, holding back anything that may change."""
+    text = html.unescape(re.sub(r"&[^;\s]{0,10}$", "", raw))
+    if text.rfind("<") > text.rfind(">"):  # Possibly half a tag.
+        text = text[: text.rfind("<")]
+    text = strip_html(text)
+    if state["recipes"] and prefs.is_set(state["preferences"]):
+        text = _SAFE_CLAIM.sub("possible", text)
+    text = re.sub(r"\s*\S+\s+\S+$", "", text)
+    return text + "**" if text.count("**") % 2 else text  # Close half-written bold.
+
+
 def write_reply(state: AgentState) -> AgentState:
+    recipes, action, emit = state["recipes"], state["plan"].action, state["emit"]
+    if recipes:
+        emit({"type": "recipes", "recipes": recipes})
     if state.get("final_response"):
         return {"final_response": _finish(state, state["final_response"])}
-    recipes, action = state["recipes"], state["plan"].action
     failed = LLM_FAILED if recipes else ANSWER_FAILED
+    raw, sent = "", 0
     try:
-        reply = (REPLY_PROMPT | get_llm()).invoke(
+        for chunk in (REPLY_PROMPT | get_llm()).stream(
             {
                 "task": TASKS[action],
                 "history": _history_text(state["history"]),
@@ -421,8 +438,12 @@ def write_reply(state: AgentState) -> AgentState:
                 "recipes_text": "\n---\n".join(_describe(r, action == "recipe") for r in recipes)
                 or "(none)",
             }
-        )
-        text = strip_html(reply.content) or failed
+        ):
+            raw += chunk.content
+            if len(raw) - sent >= 24:
+                sent = len(raw)
+                emit({"type": "text", "text": _partial(raw, state)})
+        text = strip_html(raw) or failed
     except Exception as exc:  # The cards are still useful without the summary.
         logger.error("LLM reply failed (model %s): %s", GROQ_MODEL, type(exc).__name__)
         text = failed
@@ -445,9 +466,11 @@ def run_agent(
     history: list[dict] | None = None,
     preferences: dict | None = None,
     save_preferences: Callable[[dict], dict] | None = None,
+    emit: Callable[[dict], None] = lambda event: None,
 ) -> dict:
     """Return {"text": markdown, "recipes": [...]}.
 
+    emit receives {"type": "recipes"} once, then {"type": "text"} with all the text so far.
     save_preferences stores newly stated limits and returns all of them combined. Raises
     RecipeServiceError, AssistantBusyError or PlanningError.
     """
@@ -458,6 +481,7 @@ def run_agent(
             "history": history or [],
             "preferences": current,
             "save_preferences": save_preferences or (lambda new: prefs.merge(current, new)),
+            "emit": emit,
         }
     )
     return {"text": result["final_response"], "recipes": result["recipes"]}
