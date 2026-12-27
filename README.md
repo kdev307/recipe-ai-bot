@@ -61,7 +61,7 @@ _Library recipes and photos in these screenshots are from [Foodista](https://www
 ├── .env.example          # Copy to .env and add your keys
 ├── requirements.in       # Direct dependencies
 ├── requirements.txt      # Pinned versions, generated from requirements.in
-└── setup.sh, start_backend.sh, start_frontend.sh
+└── setup.sh, start.sh, start_backend.sh, start_frontend.sh
 ```
 
 ---
@@ -124,9 +124,10 @@ You need Python 3.10+ and Node.js 20.19+ or 22.12+. From the project root:
 ```bash
 ./setup.sh             # installs everything, creates .env and the database
 # add GROQ_API_KEY and SPOONACULAR_API_KEY to .env
-./start_backend.sh     # http://localhost:8000
-./start_frontend.sh    # http://localhost:5173 (second terminal)
+./start.sh             # starts both; open http://localhost:5173, Ctrl+C to stop
 ```
+
+To run them in separate terminals, use `./start_backend.sh` and `./start_frontend.sh`.
 
 ### Manual setup
 

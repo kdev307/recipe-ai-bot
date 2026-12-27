@@ -27,5 +27,4 @@ fi
 .venv/bin/python -m db.setup_db
 (cd frontend && npm ci)
 
-echo "Setup complete. Run ./start_backend.sh and ./start_frontend.sh in two terminals,"
-echo "then open http://localhost:5173"
+echo "Setup complete. Run ./start.sh, then open http://localhost:5173"
