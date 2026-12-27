@@ -1,18 +1,37 @@
 import { useEffect, useRef, useState } from "react";
 import { ChefHat } from "lucide-react";
 import ChatWindow from "./components/ChatWindow";
+import LimitsBar from "./components/LimitsBar";
 import MessageInput from "./components/MessageInput";
 import Welcome from "./components/Welcome";
-import { errorMessage, getHistory, sendMessage } from "./api";
+import {
+  clearPreferences,
+  errorMessage,
+  getHistory,
+  getPreferences,
+  sendMessage,
+} from "./api";
 
 export default function App() {
   // Each message: { text, sender, recipes?, retry? }
   const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [preferences, setPreferences] = useState(null);
   const [ready, setReady] = useState(false);
   const scrollRef = useRef(null);
 
+  const loadPreferences = () =>
+    getPreferences()
+      .then(setPreferences)
+      .catch((err) => console.warn("Could not load saved limits", err));
+
+  const clearLimits = (kind, value) =>
+    clearPreferences(kind, value)
+      .then(setPreferences)
+      .catch((err) => window.alert(errorMessage(err)));
+
   useEffect(() => {
+    loadPreferences();
     getHistory()
       .then((turns) =>
         // Keep anything sent while the history was loading.
@@ -43,6 +62,7 @@ export default function App() {
       setMessages((m) => [...m, { text: errorMessage(err), sender: "bot", retry: text }]);
     } finally {
       setLoading(false);
+      loadPreferences(); // Kept even when the reply failed.
     }
   };
 
@@ -78,6 +98,7 @@ export default function App() {
 
       <footer className="border-t border-leaf-200 bg-white">
         <div className="mx-auto max-w-5xl px-4 pb-3 pt-3">
+          <LimitsBar preferences={preferences} onClear={clearLimits} disabled={loading} />
           <MessageInput onSend={send} disabled={loading} />
           <p className="mt-2 text-xs leading-relaxed text-leaf-700">
             Check ingredients for allergies; nutrition is estimated. Chats stay in this browser

@@ -30,7 +30,7 @@ export default function RecipeCard({ recipe: initial, number, startOpen = false 
   const [error, setError] = useState("");
   const [imageFailed, setImageFailed] = useState(false);
   // Saved chats keep only the id, title and image, so details load on request.
-  const isSummary = !recipe.ingredients;
+  const isSummary = !recipe.ingredients && !recipe.conflict;
   const nutrients = NUTRIENTS.filter(([key]) => recipe.nutrition?.[key]);
 
   const loadDetails = async () => {
@@ -116,6 +116,12 @@ export default function RecipeCard({ recipe: initial, number, startOpen = false 
         {recipe.aiWritten && (
           <p className="mt-2 text-xs text-leaf-700">
             Nutrition is a rough AI estimate per serving. Check every ingredient for allergies.
+          </p>
+        )}
+
+        {recipe.conflict && (
+          <p className="mt-2 text-sm text-tomato-700">
+            Hidden because it doesn't fit your saved limits: {recipe.conflict}.
           </p>
         )}
 

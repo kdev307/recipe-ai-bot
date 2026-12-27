@@ -25,6 +25,7 @@ class ChatSession(Base):
     id = Column(Integer, primary_key=True)
     token_hash = Column(String(64), unique=True, nullable=False)
     expires_at = Column(DateTime, nullable=False)
+    preferences = Column(JSON)  # {"allergies": [], "exclusions": [], "diets": []}
 
 
 class ChatTurn(Base):

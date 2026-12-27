@@ -45,7 +45,8 @@ def test_successful_search_uses_one_api_call(client, spoon):
     assert spoon.calls == ["complexSearch"]
 
 
-def test_ingredient_fallback(client, spoon):
+def test_ingredient_fallback(client, spoon, plan):
+    plan(ingredients=["pasta", "cheese"])
     spoon.replies = {
         "complexSearch": FakeResponse({"results": []}),
         "findByIngredients": FakeResponse([{"id": 7}]),
@@ -54,6 +55,7 @@ def test_ingredient_fallback(client, spoon):
     recipe = ask(client).json()["response"]["recipes"][0]
     assert recipe["sourceUrl"] == "https://example.com/pasta"
     assert len(spoon.calls) == 3
+    assert spoon.params[1]["ingredients"] == "pasta,cheese"
 
 
 def test_no_match(client, spoon):
@@ -68,10 +70,10 @@ def test_no_match(client, spoon):
     "reply, expected",
     [
         (FakeResponse(status=402), "usage limit"),
-        (FakeResponse(status=429), "usage limit"),
+        (FakeResponse(status=429), "busy"),
         (FakeResponse(status=401), "returned an error"),
-        (FakeResponse(status=500), "returned an error"),
-        (requests.ConnectionError("https://x/?apiKey=test-spoon-key"), "can't be reached"),
+        (FakeResponse(status=500), "can't be reached"),
+        (requests.ConnectionError("test-spoon-key"), "can't be reached"),
     ],
 )
 def test_api_failure_is_reported_without_leaking_key(client, spoon, caplog, reply, expected):
@@ -80,6 +82,22 @@ def test_api_failure_is_reported_without_leaking_key(client, spoon, caplog, repl
     assert res.status_code == 503
     assert expected in res.json()["detail"]
     assert "test-spoon-key" not in res.text + caplog.text
+
+
+def test_key_is_sent_in_a_header_only(client, spoon):
+    spoon.replies["complexSearch"] = FakeResponse({"results": [RECIPE]})
+    ask(client)
+    assert spoon.headers["x-api-key"] == "test-spoon-key"
+    assert "test-spoon-key" not in str(spoon.params)
+
+
+def test_rate_limit_is_retried_once(client, spoon):
+    ok = FakeResponse({"results": [RECIPE]})
+    spoon.replies["complexSearch"] = [FakeResponse(status=429), ok]
+    assert ask(client).status_code == 200
+    spoon.replies["complexSearch"] = [FakeResponse(status=429), FakeResponse(status=429), ok]
+    assert ask(client).status_code == 503
+    assert len(spoon.calls) == 4
 
 
 def test_llm_failure_still_returns_recipes(client, spoon, monkeypatch):
@@ -109,14 +127,14 @@ def test_invalid_messages_rejected(client, spoon, message):
     assert spoon.calls == []
 
 
-def test_planner_failure_falls_back_to_search(client, spoon, monkeypatch):
+def test_planner_failure_asks_for_a_retry_without_searching(client, spoon, monkeypatch):
     def broken(*_):
         raise RuntimeError("down")
 
     monkeypatch.setattr(agent, "ask_planner", broken)
-    spoon.replies["complexSearch"] = FakeResponse({"results": [RECIPE]})
-    assert ask(client, "peas").status_code == 200
-    assert spoon.params[0]["query"] == "peas"
+    res = ask(client, "peas, but I'm allergic to nuts")
+    assert res.status_code == 503 and "try again" in res.json()["detail"]
+    assert spoon.calls == []
 
 
 def test_llm_rate_limit_does_not_spend_recipe_quota(client, spoon, monkeypatch):
@@ -149,8 +167,11 @@ def test_follow_up_loads_recipe_already_shown(client, spoon, plan):
     assert seen[-1][0]["user_message"] == "pasta"
 
 
-def test_recipe_id_never_shown_is_not_fetched(client, spoon, plan):
-    plan("recipe", recipe_id=999)
+def test_unknown_recipe_asks_which_one(client, spoon, plan):
     spoon.replies["complexSearch"] = FakeResponse({"results": [RECIPE]})
     ask(client)
+    plan("recipe", recipe_id=999)
+    body = ask(client, "the ninth one").json()["response"]
+    assert "Which recipe do you mean?" in body["text"] and "1. Pasta" in body["text"]
+    assert body["recipes"] == []
     assert spoon.calls == ["complexSearch"]

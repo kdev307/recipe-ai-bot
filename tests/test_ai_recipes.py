@@ -1,6 +1,9 @@
-import pytest
+import time
 
-from backend import agent
+import pytest
+import requests
+
+from backend import agent, spoonacular
 from tests.conftest import FakeResponse
 from tests.test_chat import ask
 
@@ -34,7 +37,7 @@ def test_missing_dish_gets_a_labelled_ai_recipe(client, writer):
 
 
 def test_named_dish_skips_ingredient_matching(client, spoon, plan, writer):
-    plan("search", names_dish=True)
+    plan("search", ingredients=[])
     spoon.replies["findByIngredients"] = FakeResponse([{"id": 1}])
     assert ask(client, "chilla").json()["response"]["recipes"][0]["title"] == "Besan Chilla"
     assert spoon.calls == ["complexSearch"]
@@ -43,13 +46,33 @@ def test_named_dish_skips_ingredient_matching(client, spoon, plan, writer):
 def test_quota_exhaustion_uses_ai_recipe_and_says_why(client, spoon, writer):
     spoon.replies["complexSearch"] = FakeResponse(status=402)
     body = ask(client, "chilla").json()["response"]
-    assert "reached its limit" in body["text"]
+    assert "daily limit" in body["text"]
     assert body["recipes"][0]["title"] == "Besan Chilla"
 
 
-def test_outage_is_still_reported(client, spoon, writer):
-    spoon.replies["complexSearch"] = FakeResponse(status=500)
+@pytest.mark.parametrize(
+    "reply, reason",
+    [
+        (FakeResponse(status=500), "isn't responding"),
+        (requests.Timeout(), "isn't responding"),
+        (FakeResponse(status=429), "is busy"),
+    ],
+)
+def test_outage_uses_ai_recipe_and_says_why(client, spoon, writer, reply, reason):
+    spoon.replies["complexSearch"] = reply
+    body = ask(client, "chilla").json()["response"]
+    assert reason in body["text"] and body["recipes"][0]["aiWritten"]
+
+
+def test_bad_key_is_still_reported(client, spoon, writer):
+    spoon.replies["complexSearch"] = FakeResponse(status=401)
     assert ask(client, "chilla").status_code == 503
+
+
+def test_full_queue_uses_ai_recipe(client, spoon, writer, monkeypatch):
+    monkeypatch.setattr(spoonacular, "_next_call", time.monotonic() + 60)
+    body = ask(client, "chilla").json()["response"]
+    assert "is busy" in body["text"] and spoon.calls == []
 
 
 def test_ai_recipe_is_saved_in_full_and_answers_follow_ups(client, spoon, plan, writer):

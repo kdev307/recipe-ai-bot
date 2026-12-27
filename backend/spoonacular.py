@@ -1,4 +1,4 @@
-"""Spoonacular client: one call per search, two when the ingredient fallback is needed."""
+"""Spoonacular client: one call per search, up to three when ingredients are matched instead."""
 import html
 import logging
 import re
@@ -15,17 +15,44 @@ logger = logging.getLogger(__name__)
 
 BASE_URL = "https://api.spoonacular.com/recipes"
 RESULT_COUNT = 3
+FILTERED_RESULT_COUNT = 6  # Some may be dropped by our own ingredient check.
 TIMEOUT_SECONDS = 12
 MIN_INTERVAL_SECONDS = 1.05  # The free plan allows one request per second.
-QUOTA_MESSAGE = "The recipe service has reached its usage limit. Please try again later."
+MAX_WAIT_SECONDS = 5
 
 
 class RecipeServiceError(Exception):
     """Recipe lookup failed. The message is safe to show to users."""
 
 
-class QuotaExceededError(RecipeServiceError):
-    pass
+class LibraryUnavailableError(RecipeServiceError):
+    """The library can't answer now, so an AI-written recipe may be offered instead."""
+
+    def __init__(self, reason: str, message: str):
+        super().__init__(message)
+        self.reason = reason
+
+
+class QuotaExceededError(LibraryUnavailableError):
+    def __init__(self):
+        super().__init__(
+            "The recipe library has reached its daily limit",
+            "The recipe service has reached its usage limit. Please try again later.",
+        )
+
+
+def _busy() -> LibraryUnavailableError:
+    return LibraryUnavailableError(
+        "The recipe library is busy right now",
+        "The recipe service is busy right now. Please try again shortly.",
+    )
+
+
+def _not_responding() -> LibraryUnavailableError:
+    return LibraryUnavailableError(
+        "The recipe library isn't responding right now",
+        "The recipe service can't be reached right now. Please try again shortly.",
+    )
 
 
 def strip_html(text: str | None) -> str:
@@ -42,10 +69,14 @@ _next_call = 0.0
 
 
 def _wait_for_turn() -> None:
+    """Space out calls. Raises instead of joining a queue longer than MAX_WAIT_SECONDS."""
     global _next_call
     with _pace_lock:
         now = time.monotonic()
         start = max(now, _next_call)
+        if start - now > MAX_WAIT_SECONDS:
+            logger.warning("Spoonacular request queue is full")
+            raise _busy()
         _next_call = start + MIN_INTERVAL_SECONDS
     time.sleep(start - now)
 
@@ -57,41 +88,49 @@ def _header_number(resp: requests.Response, name: str, default: float) -> float:
         return default
 
 
-def _get(path: str, **params: Any) -> Any:
+def _send(path: str, params: dict[str, Any]) -> requests.Response:
     if not budget_left():
         logger.warning("Daily Spoonacular budget reached")
-        raise QuotaExceededError(QUOTA_MESSAGE)
+        raise QuotaExceededError()
     _wait_for_turn()
-    # Never log the exception text or URL: both contain the API key.
     try:
         resp = requests.get(
             f"{BASE_URL}/{path}",
-            params={**params, "apiKey": SPOONACULAR_API_KEY},
+            params=params,
+            headers={"x-api-key": SPOONACULAR_API_KEY or ""},
             timeout=TIMEOUT_SECONDS,
+            allow_redirects=False,  # Never forward the key to another host.
         )
     except requests.RequestException as exc:
         logger.error("Spoonacular %s failed: %s", path, type(exc).__name__)
-        raise RecipeServiceError(
-            "The recipe service can't be reached right now. Please try again shortly."
-        ) from None
-
+        raise _not_responding() from None
     record_usage(
         _header_number(resp, "X-API-Quota-Request", 1 if resp.status_code == 200 else 0),
         _header_number(resp, "X-API-Quota-Used", 0),
     )
-    if resp.status_code in (402, 429):
-        logger.error("Spoonacular %s: quota or rate limit (HTTP %s)", path, resp.status_code)
-        raise QuotaExceededError(QUOTA_MESSAGE)
-    if resp.status_code != 200:
-        logger.error("Spoonacular %s: HTTP %s", path, resp.status_code)
-        raise RecipeServiceError("The recipe service returned an error. Please try again later.")
-    try:
-        return resp.json()
-    except ValueError:
-        logger.error("Spoonacular %s: response was not JSON", path)
-        raise RecipeServiceError(
-            "The recipe service returned an error. Please try again later."
-        ) from None
+    return resp
+
+
+def _get(path: str, **params: Any) -> Any:
+    resp = _send(path, params)
+    if resp.status_code == 429:
+        logger.warning("Spoonacular %s: rate limited, retrying once", path)
+        time.sleep(MIN_INTERVAL_SECONDS)
+        resp = _send(path, params)
+    if resp.status_code == 200:
+        try:
+            return resp.json()
+        except ValueError:
+            logger.error("Spoonacular %s: response was not JSON", path)
+            raise _not_responding() from None
+    logger.error("Spoonacular %s: HTTP %s", path, resp.status_code)
+    if resp.status_code == 402:
+        raise QuotaExceededError()
+    if resp.status_code == 429:
+        raise _busy()
+    if resp.status_code >= 500:
+        raise _not_responding()
+    raise RecipeServiceError("The recipe service returned an error. Please try again later.")
 
 
 def _nutrition(info: dict) -> dict:
@@ -142,21 +181,32 @@ def _normalize(info: dict) -> dict:
     }
 
 
-_cache: dict[tuple[str, bool], tuple[float, list[dict]]] = {}
+_cache: dict[tuple, tuple[float, list[dict]]] = {}
 
 
-def search_recipes(query: str, by_ingredients: bool = True) -> list[dict]:
+def search_recipes(
+    query: str,
+    ingredients: list[str] | None = None,
+    filters: dict[str, str] | None = None,
+    max_minutes: int = 0,
+) -> list[dict]:
     """Return normalized recipes. [] means a genuine no-match; failures raise.
 
-    by_ingredients also tries an ingredient match, which gives unrelated results for dish names.
+    ingredients also tries an ingredient match, so leave it empty for a named dish. That match
+    ignores filters, so callers must always check the results themselves.
     """
+    ingredients, filters = ingredients or [], filters or {}
     if RECIPE_CACHE_SECONDS <= 0:
-        return _search(query, by_ingredients)
-    key, now = (" ".join(query.lower().split()), by_ingredients), time.monotonic()
+        return _search(query, ingredients, filters, max_minutes)
+    key = (
+        " ".join(query.lower().split()), tuple(ingredients), tuple(filters.items()), max_minutes,
+    )
+    now = time.monotonic()
     for old in [k for k, (expires, _) in list(_cache.items()) if expires <= now]:
         _cache.pop(old, None)
     if key not in _cache:
-        _cache[key] = (now + RECIPE_CACHE_SECONDS, _search(query, by_ingredients))
+        found = _search(query, ingredients, filters, max_minutes)
+        _cache[key] = (now + RECIPE_CACHE_SECONDS, found)
     return _cache[key][1]
 
 
@@ -164,21 +214,26 @@ def get_recipe(recipe_id: int) -> dict:
     return _normalize(_get(f"{recipe_id}/information", includeNutrition="true"))
 
 
-def _search(query: str, by_ingredients: bool) -> list[dict]:
-    data = _get(
-        "complexSearch",
-        query=query,
-        number=RESULT_COUNT,
-        addRecipeInformation="true",
-        addRecipeInstructions="true",
-        addRecipeNutrition="true",
-        fillIngredients="true",
-    )
-    results = data.get("results") or []
-    if not results and by_ingredients:
+def _search(
+    query: str, ingredients: list[str], filters: dict[str, str], max_minutes: int
+) -> list[dict]:
+    params = {
+        "number": FILTERED_RESULT_COUNT if filters or max_minutes else RESULT_COUNT,
+        "addRecipeInformation": "true",
+        "addRecipeInstructions": "true",
+        "addRecipeNutrition": "true",
+        "fillIngredients": "true",
+        **filters,
+    }
+    if query:
+        params["query"] = query
+    if max_minutes:
+        params["maxReadyTime"] = max_minutes
+    results = _get("complexSearch", **params).get("results") or []
+    if not results and ingredients:
         matches = _get(
             "findByIngredients",
-            ingredients=query,
+            ingredients=",".join(ingredients),
             number=RESULT_COUNT,
             ranking=1,
             ignorePantry="true",

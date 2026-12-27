@@ -9,6 +9,12 @@ export const sendMessage = (message) =>
 
 export const getHistory = () => api.get('/history').then(r => r.data);
 
+export const getPreferences = () => api.get('/preferences').then(r => r.data);
+
+// Without a kind, clears every saved limit.
+export const clearPreferences = (kind, value) =>
+  api.delete('/preferences', { params: { kind, value } }).then(r => r.data);
+
 export const getRecipe = (id) => api.get(`/recipes/${id}`).then(r => r.data);
 
 // FastAPI sends a string `detail` for our own errors and a list for validation errors.
