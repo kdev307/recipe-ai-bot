@@ -38,6 +38,11 @@ export async function streamMessage(message, chatId, onEvent) {
   if (!finished) throw new Error('The reply was cut off');
 }
 
+export const signInUrl = `${API}/auth/google`;
+export const getMe = () => api.get('/me').then(data);
+export const signOut = () => api.post('/auth/sign-out');
+export const deleteAccount = () => api.delete('/account');
+
 export const getChats = () => api.get('/chats').then(data);
 export const getChat = (id) => api.get(`/chats/${id}`).then(data);
 export const deleteChat = (id) => api.delete(`/chats/${id}`);

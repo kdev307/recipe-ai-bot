@@ -1,9 +1,12 @@
+authlib
 fastapi
-uvicorn
 groq
+httpx2
+itsdangerous
 langchain-core
 langchain-groq
 langgraph
-sqlalchemy>=2,<3
 python-dotenv
 requests
+sqlalchemy>=2,<3
+uvicorn

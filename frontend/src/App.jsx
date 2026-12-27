@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ChefHat, Menu, X } from "lucide-react";
+import AccountMenu from "./components/AccountMenu";
 import ChatList from "./components/ChatList";
 import ChatWindow from "./components/ChatWindow";
 import LimitsBar from "./components/LimitsBar";
@@ -7,13 +8,21 @@ import MessageInput from "./components/MessageInput";
 import Welcome from "./components/Welcome";
 import {
   clearPreferences,
+  deleteAccount,
   deleteChat,
   errorMessage,
   getChat,
   getChats,
+  getMe,
   getPreferences,
+  signOut,
   streamMessage,
 } from "./api";
+
+const SIGN_IN_PROBLEMS = {
+  cancelled: "Sign-in was cancelled. You can keep using RecipeAI without an account.",
+  failed: "Google sign-in didn't work. Please try again.",
+};
 
 export default function App() {
   const [chats, setChats] = useState([]);
@@ -24,6 +33,7 @@ export default function App() {
   const [ready, setReady] = useState(false);
   const [preferences, setPreferences] = useState(null);
   const [viewKey, setViewKey] = useState(0); // Changes when another chat is opened.
+  const [account, setAccount] = useState(null); // { user, sign_in_available }
   const [notice, setNotice] = useState("");
   const scrollRef = useRef(null);
   const drawerRef = useRef(null);
@@ -87,11 +97,39 @@ export default function App() {
       .then(setPreferences)
       .catch((err) => setNotice(errorMessage(err)));
 
+  const loadAccount = () =>
+    getMe()
+      .then(setAccount)
+      .catch((err) => console.warn("Could not load the account", err));
+
+  // Both end with a new, empty session.
+  const leaveAccount = async (leave) => {
+    try {
+      await leave();
+      startChat();
+      await Promise.all([loadAccount(), loadChats(), loadPreferences()]);
+    } catch (err) {
+      setNotice(errorMessage(err));
+    }
+  };
+
+  const removeAccount = () => {
+    const question =
+      "Delete your account, chats and saved limits from every device? This can't be undone.";
+    if (window.confirm(question)) leaveAccount(deleteAccount);
+  };
+
   useEffect(() => {
+    const result = new URLSearchParams(window.location.search).get("signin");
+    if (result) window.history.replaceState(null, "", window.location.pathname);
+    loadAccount();
     loadPreferences();
     loadChats()
       .then((list) => list[0] && openChat(list[0].id))
-      .finally(() => setReady(true));
+      .finally(() => {
+        setReady(true);
+        if (SIGN_IN_PROBLEMS[result]) setNotice(SIGN_IN_PROBLEMS[result]);
+      });
   }, []);
 
   // Bring the newest question to the top, so its answer reads from the start.
@@ -159,6 +197,12 @@ export default function App() {
           </button>
           <ChefHat className="h-7 w-7 text-yolk-400" aria-hidden="true" />
           <h1 className="font-display text-xl font-bold">RecipeAI</h1>
+          <AccountMenu
+            account={account}
+            disabled={loading}
+            onSignOut={() => leaveAccount(signOut)}
+            onDelete={removeAccount}
+          />
         </div>
       </header>
 
@@ -204,8 +248,11 @@ export default function App() {
               <LimitsBar preferences={preferences} onClear={clearLimits} disabled={loading} />
               <MessageInput onSend={send} disabled={loading} />
               <p className="mt-2 text-xs leading-relaxed text-leaf-700">
-                Check ingredients for allergies; nutrition is estimated. Chats stay in this browser
-                until its cookies are cleared, and anyone using it can see them. Recipes from the{" "}
+                Check ingredients for allergies; nutrition is estimated.{" "}
+                {account?.user
+                  ? "Chats are saved to your account for 90 days after their last message."
+                  : "Chats stay in this browser until its cookies are cleared, and anyone using it can see them."}{" "}
+                Recipes from the{" "}
                 <a
                   href="https://spoonacular.com/food-api"
                   target="_blank"

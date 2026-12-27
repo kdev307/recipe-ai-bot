@@ -1,11 +1,12 @@
 """Chats, their messages and the owner's saved limits. Every lookup is limited to the owner."""
 import threading
 
-from sqlalchemy import false
+from sqlalchemy import and_, false
 from sqlalchemy.orm import Session
 
 from backend import preferences as prefs
-from db.models import Chat, ChatMessage, ChatSession, SessionLocal, chat_title, utcnow
+from backend.sessions import LIFETIME
+from db.models import Chat, ChatMessage, ChatSession, SessionLocal, User, chat_title, utcnow
 
 MEMORY_MESSAGES = 5
 
@@ -13,7 +14,10 @@ _preferences_lock = threading.Lock()
 
 
 def _owned_by(session: ChatSession | None):
-    return false() if session is None else Chat.session_id == session.id
+    if session is None:
+        return false()
+    owner = Chat.user_id == session.user_id if session.user_id else Chat.session_id == session.id
+    return and_(owner, Chat.updated_at > utcnow() - LIFETIME)
 
 
 def find(db: Session, session: ChatSession | None, chat_id: str | None) -> Chat | None:
@@ -23,7 +27,8 @@ def find(db: Session, session: ChatSession | None, chat_id: str | None) -> Chat 
 
 
 def create(db: Session, session: ChatSession, message: str) -> Chat:
-    chat = Chat(session_id=session.id, title=chat_title(message))
+    owner = {"user_id": session.user_id} if session.user_id else {"session_id": session.id}
+    chat = Chat(**owner, title=chat_title(message))
     db.add(chat)
     db.flush()
     return chat
@@ -118,8 +123,28 @@ def has_recipe(db: Session, session: ChatSession | None, recipe_id: int) -> bool
     return any(r["id"] == recipe_id for (recipes,) in saved for r in recipes)
 
 
-def preferences_of(session: ChatSession | None) -> dict:
-    return prefs.merge(session.preferences if session else None)
+def _owner(db: Session, owned: ChatSession | Chat) -> User | ChatSession:
+    """Whoever holds the saved limits for a session or chat."""
+    if owned.user_id:
+        return db.get(User, owned.user_id)
+    return owned if isinstance(owned, ChatSession) else db.get(ChatSession, owned.session_id)
+
+
+def preferences_of(db: Session, session: ChatSession | None) -> dict:
+    return prefs.merge(_owner(db, session).preferences if session else None)
+
+
+def move_to_account(db: Session, session: ChatSession, user: User) -> None:
+    """Moving, not copying, so signing in again can't duplicate anything."""
+    with _preferences_lock:
+        db.query(Chat).filter(Chat.session_id == session.id).update(
+            {Chat.user_id: user.id, Chat.session_id: None}
+        )
+        db.refresh(session)
+        user.preferences = prefs.merge(user.preferences, session.preferences)
+        session.preferences = None
+        session.user_id = user.id
+        db.commit()
 
 
 def add_preferences(chat_id: str, new: dict) -> dict:
@@ -128,7 +153,7 @@ def add_preferences(chat_id: str, new: dict) -> dict:
         chat = db.get(Chat, chat_id)
         if chat is None:
             return prefs.merge(new)
-        owner = db.get(ChatSession, chat.session_id)
+        owner = _owner(db, chat)
         owner.preferences = prefs.merge(owner.preferences, new)
         db.commit()
         return owner.preferences
@@ -140,10 +165,11 @@ def clear_preferences(
     if session is None:
         return prefs.empty()
     with _preferences_lock:
-        db.refresh(session)
-        saved = preferences_of(session) if kind else prefs.empty()
+        owner = _owner(db, session)
+        db.refresh(owner)
+        saved = prefs.merge(owner.preferences) if kind else prefs.empty()
         if kind:
             saved[kind] = [v for v in saved[kind] if v != value]
-        session.preferences = saved
+        owner.preferences = saved
         db.commit()
     return saved

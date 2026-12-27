@@ -6,21 +6,25 @@ from collections.abc import Iterator
 from contextlib import asynccontextmanager
 from typing import Annotated, Literal
 
+from authlib.integrations.starlette_client import OAuthError
 from fastapi import Cookie, FastAPI, HTTPException, Path, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel, StringConstraints
+from starlette.concurrency import run_in_threadpool
+from starlette.middleware.sessions import SessionMiddleware
 
-from backend import chats, config
+from backend import accounts, chats, config
 from backend import preferences as prefs
 from backend.agent import AssistantBusyError, PlanningError, run_agent
 from backend.limits import RateLimiter
 from backend.sessions import COOKIE_NAME, find_session, open_session, set_cookie
 from backend.spoonacular import RecipeServiceError, get_recipe, get_similar
 from db.migrate import migrate
-from db.models import ChatSession, SessionLocal
+from db.models import ChatSession, SessionLocal, User
 
 logger = logging.getLogger(__name__)
+logging.getLogger("uvicorn.access").addFilter(accounts.HideSignInCode())
 
 session_limit = RateLimiter(config.SESSION_REQUESTS_PER_MINUTE, 60)
 ip_limit = RateLimiter(config.IP_REQUESTS_PER_MINUTE, 60)
@@ -40,11 +44,22 @@ app = FastAPI(title="RecipeAI", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"],
+    allow_origins=[config.FRONTEND_URL],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+# Only holds a sign-in that is in progress. The user's session is a separate cookie.
+app.add_middleware(
+    SessionMiddleware,
+    secret_key=accounts.state_secret(),
+    session_cookie="recipe_sign_in",
+    max_age=600,
+    path="/auth",
+    same_site="lax",
+    https_only=config.COOKIE_SECURE,
+)
+google = accounts.google_client() if accounts.is_available() else None
 
 
 class ChatRequest(BaseModel):
@@ -65,7 +80,9 @@ def check_limits(request: Request, owner: str | None) -> None:
 
 
 def owner_key(session: ChatSession | None) -> str | None:
-    return f"session:{session.id}" if session else None
+    if session is None:
+        return None
+    return f"user:{session.user_id}" if session.user_id else f"session:{session.id}"
 
 
 @app.get("/")
@@ -117,11 +134,86 @@ def chat(body: ChatRequest, request: Request, token: SessionToken = None):
         found = chats.find(db, session, body.chat_id) or chats.create(db, session, body.message)
         db.commit()
         history = chats.memory(db, found.id)
-        events = reply_events(found.id, body.message, history, chats.preferences_of(session))
+        events = reply_events(found.id, body.message, history, chats.preferences_of(db, session))
     response = StreamingResponse(
         events, media_type="application/x-ndjson", headers={"X-Accel-Buffering": "no"}
     )
     set_cookie(response, token)
+    return response
+
+
+@app.get("/me")
+def me(token: SessionToken = None):
+    with SessionLocal() as db:
+        session = find_session(db, token)
+        user = db.get(User, session.user_id) if session and session.user_id else None
+        return {
+            "user": {"name": user.name, "email": user.email} if user else None,
+            "sign_in_available": google is not None,
+        }
+
+
+@app.get("/auth/google")
+async def start_sign_in(request: Request):
+    if google is None:
+        raise HTTPException(404, "Google sign-in isn't set up.")
+    try:
+        return await google.authorize_redirect(request, config.GOOGLE_REDIRECT_URL)
+    except Exception as exc:
+        logger.error("Could not reach Google to start sign-in: %s", type(exc).__name__)
+        return RedirectResponse(f"{config.FRONTEND_URL}/?signin=failed", 303)
+
+
+@app.get(accounts.CALLBACK_PATH)
+async def finish_sign_in(request: Request, token: SessionToken = None):
+    if google is None:
+        raise HTTPException(404, "Google sign-in isn't set up.")
+
+    def back(result: str) -> RedirectResponse:
+        request.session.clear()
+        return RedirectResponse(f"{config.FRONTEND_URL}/?signin={result}", 303)
+
+    try:
+        google_token = await google.authorize_access_token(request)
+        claims = google_token.get("userinfo") or {}
+        if not claims.get("sub"):  # Authlib skips its checks if there is no ID token.
+            raise ValueError("no verified identity")
+    except OAuthError as exc:
+        if exc.error == "access_denied":
+            return back("cancelled")
+        logger.warning("Google sign-in failed: %s", type(exc).__name__)
+        return back("failed")
+    except Exception as exc:
+        logger.warning("Google sign-in failed: %s", type(exc).__name__)
+        return back("failed")
+
+    def save() -> str:
+        with SessionLocal() as db:
+            return accounts.sign_in(db, token, claims)
+
+    response = back("ok")
+    set_cookie(response, await run_in_threadpool(save))
+    return response
+
+
+@app.post("/auth/sign-out")
+def sign_out(token: SessionToken = None):
+    with SessionLocal() as db:
+        new_token = accounts.sign_out(db, token)
+    response = JSONResponse({"signed_out": True})
+    set_cookie(response, new_token)
+    return response
+
+
+@app.delete("/account")
+def delete_account(token: SessionToken = None):
+    with SessionLocal() as db:
+        session = find_session(db, token)
+        if session is None or session.user_id is None:
+            raise HTTPException(401, "Sign in to delete your account.")
+        new_token = accounts.delete_account(db, session)
+    response = JSONResponse({"deleted": True})
+    set_cookie(response, new_token)
     return response
 
 
@@ -140,7 +232,7 @@ def read_chat(chat_id: str, token: SessionToken = None):
         found = chats.find(db, session, chat_id)
         if not found:
             raise HTTPException(404, "Chat not found.")
-        return chats.messages_for_display(db, found.id, chats.preferences_of(session))
+        return chats.messages_for_display(db, found.id, chats.preferences_of(db, session))
 
 
 @app.delete("/chats/{chat_id}", status_code=204)
@@ -156,7 +248,7 @@ def delete_chat(chat_id: str, token: SessionToken = None):
 @app.get("/preferences")
 def get_preferences(token: SessionToken = None):
     with SessionLocal() as db:
-        return chats.preferences_of(find_session(db, token))
+        return chats.preferences_of(db, find_session(db, token))
 
 
 @app.delete("/preferences")
@@ -177,7 +269,7 @@ def _own_recipe_limits(request: Request, token: str | None, recipe_id: int) -> d
         if not chats.has_recipe(db, session, recipe_id):
             raise HTTPException(404, "Recipe not found in your chats.")
         check_limits(request, owner_key(session))
-        return chats.preferences_of(session)
+        return chats.preferences_of(db, session)
 
 
 @app.get("/recipes/{recipe_id}")

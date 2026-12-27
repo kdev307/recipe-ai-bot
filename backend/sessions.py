@@ -27,14 +27,27 @@ def find_session(db: Session, token: str | None) -> ChatSession | None:
     )
 
 
+def new_session(db: Session) -> tuple[ChatSession, str]:
+    session = ChatSession()
+    token = rotate(session)
+    db.add(session)
+    db.flush()
+    return session, token
+
+
+def rotate(session: ChatSession) -> str:
+    """Give the session a new token. The old one stops working."""
+    token = secrets.token_urlsafe(32)
+    session.token_hash = _hash(token)
+    session.expires_at = utcnow() + LIFETIME
+    return token
+
+
 def open_session(db: Session, token: str | None) -> tuple[ChatSession, str]:
     """Return the caller's session, or a new one, valid for 90 days from now."""
     session = find_session(db, token)
     if session is None:
-        # Never adopt an unknown token sent by the client.
-        token = secrets.token_urlsafe(32)
-        session = ChatSession(token_hash=_hash(token))
-        db.add(session)
+        return new_session(db)  # Never adopt an unknown token sent by the client.
     session.expires_at = utcnow() + LIFETIME
     db.flush()
     return session, token

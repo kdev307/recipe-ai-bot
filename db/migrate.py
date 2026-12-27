@@ -53,4 +53,6 @@ def migrate() -> None:
     Base.metadata.create_all(bind=engine)
     with engine.begin() as connection:
         _add_column(connection, "chat_sessions", "preferences", "JSON")
+        _add_column(connection, "chat_sessions", "user_id", "VARCHAR(36)")
+        _add_column(connection, "chats", "user_id", "VARCHAR(36)")
         _move_turns_into_chats(connection)
