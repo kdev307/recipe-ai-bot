@@ -76,7 +76,9 @@ export function useDictation(onTranscript) {
   return { supported: Boolean(getRecognition()), listening, error, start, stop, cancel };
 }
 
-/** Reads one step at a time and waits for the user between steps. */
+const PAUSE_BETWEEN_STEPS = 1000;
+
+/** Reads from the chosen step to the last one, with a short pause between steps. */
 export function useStepReader(steps) {
   const [current, setCurrent] = useState(null); // Index of the step, or null when stopped.
   const [error, setError] = useState("");
@@ -110,6 +112,13 @@ export function useStepReader(steps) {
       };
       return utterance;
     });
+    spoken[spoken.length - 1].onend = () => {
+      setTimeout(() => {
+        if (queue.current !== spoken) return; // Stopped or moved on during the pause.
+        if (index + 1 < steps.length) read(index + 1);
+        else stop();
+      }, PAUSE_BETWEEN_STEPS);
+    };
     queue.current = spoken;
     spoken.forEach((utterance) => window.speechSynthesis.speak(utterance));
   };

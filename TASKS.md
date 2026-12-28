@@ -67,6 +67,6 @@ Clearing cookies gives a new session, so per-session limits alone are not enough
 ## Phase 6: Voice (done)
 
 - [x] Speak a message with the browser's speech recognition, and never send it automatically
-- [x] Read recipe steps aloud, one at a time, with previous, repeat, next and stop
+- [x] Read recipe steps aloud in order, moving on automatically, with previous, repeat, next and stop
 - [x] Make the controls work by keyboard and with screen readers
 - [x] Test with fake speech APIs, including unsupported browsers and denied permission

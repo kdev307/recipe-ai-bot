@@ -87,3 +87,36 @@ def test_ai_recipe_is_saved_in_full_and_answers_follow_ups(client, spoon, plan, 
 def test_non_food_request_is_not_written(client, writer):
     writer(CHILLA.model_copy(update={"is_food": False}))
     assert ask(client, "chilla").json()["response"] == {"text": agent.NO_RESULTS, "recipes": []}
+
+
+@pytest.mark.parametrize(
+    "title, shown",
+    [
+        ("Aloo Paratha (Peanut\u2011Free)", "Aloo Paratha"),
+        ("Peanut-Free Aloo Paratha", "Aloo Paratha"),
+        ("Tree Nut Free Brownies", "Brownies"),
+        ("Dairy- and Nut-Free Cake", "Cake"),
+        ("Gluten-Free, Dairy-Free & Nut-Free Pancakes", "Pancakes"),
+        ("Pancakes (Gluten-Free and Egg-Free)", "Pancakes"),
+        ("Allergy-Friendly Noodles", "Noodles"),
+        ("Curry Free From Peanuts", "Curry"),
+        ("Free-Range Chicken Curry", "Free-Range Chicken Curry"),
+        ("Roast Free Range Chicken", "Roast Free Range Chicken"),
+        ("Stir\u2011Fried Rice", "Stir\u2011Fried Rice"),
+        ("Gluten-Free", "AI recipe"),
+    ],
+)
+def test_ai_titles_make_no_free_claims(title, shown):
+    assert agent._shown_title(title) == shown
+
+
+def test_cleaned_title_does_not_hide_a_recipe_that_fits(client, plan, writer):
+    writer(
+        CHILLA.model_copy(update={"title": "Gluten-Free Bread", "ingredients": ["2 cups rice flour"]})
+    )
+    plan("search", allergies=["gluten"])
+    body = ask(client, "bread").json()["response"]
+    assert [r["title"] for r in body["recipes"]] == ["Bread"]
+    assert "free" not in body["text"].lower()
+    saved = messages(client)[0]["recipes"][0]
+    assert saved["title"] == "Bread" and saved["steps"]

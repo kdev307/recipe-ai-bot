@@ -86,8 +86,8 @@ _Library recipes and photos in these screenshots are from [Foodista](https://www
 
 - **Voice**
   Speak a message with the microphone button, then check the words and send it yourself. Open a
-  recipe's steps and choose "Read steps aloud" to hear them one at a time, with previous, repeat,
-  next and stop. See [browser support](#voice-support).
+  recipe's steps and choose "Read steps aloud" to hear them all in order. Use previous, repeat, next
+  and stop to move around. See [browser support](#voice-support).
 
 - **Hybrid Intelligence**
   Uses **Spoonacular API** for factual data and **LLM** for natural, context-aware responses.
@@ -109,7 +109,8 @@ _Library recipes and photos in these screenshots are from [Foodista](https://www
 
 - **AI-Written Backup Recipes**
   When Spoonacular has no match, is unavailable or its quota runs out, the AI writes a recipe. The card is
-  labelled "AI-written, not tested" and its nutrition is marked as an estimate.
+  labelled "AI-written, not tested" and its nutrition is marked as an estimate. Claims like
+  "peanut-free" are removed from its title, because nobody has verified them.
 
 - **Private Chat History**
   Each browser sees only its own chats, for 90 days after their last message. No account needed.

@@ -343,6 +343,11 @@ def _contains(item: str, texts: list[str]) -> bool:
     return False
 
 
+def _checked_title(recipe: dict) -> str:
+    """AI titles are shown without "-free" claims, which would make "Bread" look like wheat."""
+    return recipe.get("fullTitle") or recipe.get("title") or ""
+
+
 def find_conflict(recipe: dict, preferences: dict) -> str | None:
     """Say why a recipe can't be shown, or None if nothing listed conflicts."""
     if not is_set(preferences):
@@ -350,7 +355,7 @@ def find_conflict(recipe: dict, preferences: dict) -> str | None:
     ingredients = [_plain(i) for i in recipe.get("ingredients") or [] if str(i).strip()]
     if not ingredients:
         return "it has no ingredient list to check"
-    title = [_plain(recipe.get("title") or "")]
+    title = [_plain(_checked_title(recipe))]
     steps = [_plain(s) for s in recipe.get("steps") or []]
     for item in preferences["allergies"]:
         # Steps can mention ingredients the list leaves out.
@@ -367,7 +372,7 @@ def find_conflict(recipe: dict, preferences: dict) -> str | None:
 
 def find_title_conflict(recipe: dict, preferences: dict) -> str | None:
     """For saved cards, where only the title may be stored."""
-    title = [_plain(recipe.get("title") or "")]
+    title = [_plain(_checked_title(recipe))]
     for item in preferences["allergies"] + preferences["exclusions"]:
         if _contains(item, title):
             return f"it mentions {item}"

@@ -278,12 +278,31 @@ def write_ai_recipe(state: AgentState) -> dict | None:
     return None
 
 
+_FREE_CLAIM = re.compile(
+    r"(?:\b[a-z]+-(?:,| and| &)* )*"  # "Dairy- and" in "Dairy- and Nut-Free"
+    r"\b(?:tree )?[a-z]+[- ](?:free\b(?![- ](?:range|of|from)\b)|safe\b)|\ballerg[a-z]+[- ]friendly\b"
+    r"|\bfree (?:of|from) [a-z]+(?: nuts?)?",
+    re.IGNORECASE,
+)
+
+
+def _shown_title(title: str) -> str:
+    """Drop claims like "peanut-free", which nobody has verified."""
+    text = _FREE_CLAIM.sub("", re.sub(r"[\u2010-\u2015]", "-", title))
+    if text == re.sub(r"[\u2010-\u2015]", "-", title):
+        return title
+    text = re.sub(r"\((?:\s|,|&|and\b)*\)", "", text)
+    text = re.sub(r"\s+", " ", text).replace("( ", "(").replace(" )", ")").strip(" ,&-:")
+    return re.sub(r"^(?:(?:and|&|,)\s*)+|\s+(?:and|with)$", "", text) or "AI recipe"
+
+
 def _ai_card(recipe: AiRecipe) -> dict:
     return {
         # Negative, so it can never be mistaken for a Spoonacular id.
         "id": -1 - secrets.randbelow(2**31),
         "aiWritten": True,
-        "title": recipe.title,
+        "title": _shown_title(recipe.title),
+        "fullTitle": recipe.title,  # Only for checking limits.
         "image": None,
         "sourceUrl": None,
         "sourceName": None,

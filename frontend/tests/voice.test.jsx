@@ -122,8 +122,6 @@ describe("reading steps aloud", () => {
     await user.click(button("Read steps aloud"));
     expect(saying()).toBe("Step 1. Rinse the lentils. Drain them.");
     expect(currentStep()).toBe(RECIPE.steps[0]);
-    window.speechSynthesis.queue.splice(0).forEach((u) => u.onend?.());
-    expect(saying()).toBe(""); // Waits for the user instead of reading on.
     await user.click(button("Next"));
     expect(saying()).toBe("Step 2. Boil for 20 minutes.");
     expect(currentStep()).toBe(RECIPE.steps[1]);
@@ -135,6 +133,41 @@ describe("reading steps aloud", () => {
     expect(saying()).toBe("");
     expect(currentStep()).toBeUndefined();
     expect(screen.queryByRole("alert")).toBeNull(); // Stopping isn't a failure.
+  });
+
+  it("moves on by itself and finishes after the last step", async () => {
+    open();
+    await user.click(button("Read steps aloud"));
+    vi.useFakeTimers();
+    const finishStep = () =>
+      act(() => {
+        window.speechSynthesis.queue.splice(0).forEach((u) => u.onend?.());
+        vi.advanceTimersByTime(1000);
+      });
+    try {
+      finishStep();
+      expect(saying()).toBe("Step 2. Boil for 20 minutes.");
+      expect(currentStep()).toBe(RECIPE.steps[1]);
+      finishStep();
+      expect(currentStep()).toBe("Serve.");
+      finishStep();
+      expect(currentStep()).toBeUndefined();
+      expect(button("Read steps aloud")).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ["Stop", ""],
+    ["Repeat", "Step 1. Rinse the lentils. Drain them."],
+  ])("does not move on after %s is pressed in the pause", async (name, expected) => {
+    open();
+    await user.click(button("Read steps aloud"));
+    window.speechSynthesis.queue.splice(0).forEach((u) => u.onend?.());
+    await user.click(button(name));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 1100)));
+    expect(saying()).toBe(expected);
   });
 
   it("keeps keyboard focus on the controls", async () => {
