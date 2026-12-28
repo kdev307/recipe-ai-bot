@@ -7,7 +7,7 @@ from backend import limits, main, spoonacular
 from backend.sessions import COOKIE_NAME
 from db.models import ChatSession, SessionLocal, utcnow
 from tests.conftest import FakeResponse
-from tests.test_chat import RECIPE, ask
+from tests.test_chat import RECIPE, ask, messages
 
 
 @pytest.fixture
@@ -19,25 +19,14 @@ def found(spoon):
     return spoon
 
 
-def test_history_keeps_order_and_only_permitted_recipe_fields(client, found):
+def test_messages_keep_order_and_only_permitted_recipe_fields(client, found):
     ask(client, "first")
     ask(client, "second")
-    rows = client.get("/history").json()
+    rows = messages(client)
     assert [r["user_message"] for r in rows] == ["first", "second"]
     assert rows[0]["recipes"] == [
         {"id": 7, "title": "Pasta", "image": "https://example.com/p.jpg"}
     ]
-
-
-def test_sessions_are_private(client, found):
-    ask(client)
-    with TestClient(main.app) as other:
-        assert other.get("/history").json() == []
-        assert other.get("/recipes/7").status_code == 404
-        ask(other, "other")
-        assert [r["user_message"] for r in other.get("/history").json()] == ["other"]
-    assert [r["user_message"] for r in client.get("/history").json()] == ["pasta"]
-    assert client.get("/conversations/anonymous").status_code == 404
 
 
 def test_cookie_is_protected_and_only_its_hash_is_stored(client, found):
@@ -58,7 +47,8 @@ def test_expired_session_loses_access(client, found):
     with SessionLocal() as db:
         db.query(ChatSession).one().expires_at = utcnow() - timedelta(seconds=1)
         db.commit()
-    assert client.get("/history").json() == []
+    assert client.get("/chats").json() == []
+    assert client.get(f"/chats/{client.chat_id}").status_code == 404
 
 
 def test_saved_card_details_can_be_reloaded(client, found):

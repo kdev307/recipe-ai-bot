@@ -37,19 +37,36 @@ Clearing cookies gives a new session, so per-session limits alone are not enough
 - [x] Write a clearly labelled AI recipe when Spoonacular has no match or its quota runs out
 - [x] Save recipe cards so they survive a refresh (ID, title and image only, as the terms require; details load on request)
 
-## Phase 3: Interface
+## Phase 3: Interface (done)
 
 - [x] Redesign the app around food: ingredient picker, order-slip messages, cookable recipe cards
-- [ ] Stream replies
-- [ ] Support separate chats
+- [x] Stream replies
+- [x] Support separate chats
 - [x] Add a retry button
 - [x] Fix reply formatting (Tailwind typography) and nested scrolling
 - [x] Improve the mobile layout
-- [ ] Bring back similar recipes, loaded on request
+- [x] Bring back similar recipes, loaded on request
 
-## Later: Login
+## Phase 4: Fixes (done)
 
-Build this if we need favourites or meal plans across devices, paid plans, per-person limits, or team-only access.
+- [x] Remember allergies, exclusions and diet, filter searches by them and check every recipe's ingredients
+- [x] Ask the user to retry when planning fails, so a new allergy isn't missed
+- [x] Ask which recipe is meant when a follow-up is unclear
+- [x] Send comma-separated ingredients to Spoonacular's ingredient search
+- [x] Retry rate-limited calls once, and use a labelled AI recipe for quota, timeout and server errors
+- [x] Cap the wait for a Spoonacular request
+- [x] Send the Spoonacular key in the `x-api-key` header
 
-- [ ] Choose a method (Google sign-in is the likely fit for a team-only app)
-- [ ] Link a browser session's existing chats to the account at sign-up
+## Phase 5: Login (done)
+
+- [x] Choose a method: optional Google sign-in
+- [x] Link a browser session's existing chats and limits to the account at sign-in
+- [x] Share chats and limits between devices
+- [x] Sign-out and account deletion
+
+## Phase 6: Voice (done)
+
+- [x] Speak a message with the browser's speech recognition, and never send it automatically
+- [x] Read recipe steps aloud in order, moving on automatically, with previous, repeat, next and stop
+- [x] Make the controls work by keyboard and with screen readers
+- [x] Test with fake speech APIs, including unsupported browsers and denied permission

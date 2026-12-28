@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ChevronDown, Clock, ExternalLink, Sparkles, Users, UtensilsCrossed } from "lucide-react";
 import { errorMessage, getRecipe } from "../api";
+import RecipeSteps from "./RecipeSteps";
 
 const NUTRIENTS = [
   ["calories", "kcal"],
@@ -24,13 +25,19 @@ function Section({ title, open, children }) {
   );
 }
 
-export default function RecipeCard({ recipe: initial, number, startOpen = false }) {
+export default function RecipeCard({
+  recipe: initial,
+  number,
+  startOpen = false,
+  onSimilar, // Leave out to hide the option.
+  similarDisabled = false,
+}) {
   const [recipe, setRecipe] = useState(initial);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [imageFailed, setImageFailed] = useState(false);
   // Saved chats keep only the id, title and image, so details load on request.
-  const isSummary = !recipe.ingredients;
+  const isSummary = !recipe.ingredients && !recipe.conflict;
   const nutrients = NUTRIENTS.filter(([key]) => recipe.nutrition?.[key]);
 
   const loadDetails = async () => {
@@ -119,6 +126,12 @@ export default function RecipeCard({ recipe: initial, number, startOpen = false 
           </p>
         )}
 
+        {recipe.conflict && (
+          <p className="mt-2 text-sm text-tomato-700">
+            Hidden because it doesn't fit your saved limits: {recipe.conflict}.
+          </p>
+        )}
+
         <div className="mt-4">
           {isSummary && (
             <div className="pb-4">
@@ -160,12 +173,21 @@ export default function RecipeCard({ recipe: initial, number, startOpen = false 
 
           {recipe.steps?.length > 0 && (
             <Section title={`Steps (${recipe.steps.length})`} open={startOpen}>
-              <ol className="list-decimal space-y-2 pl-5 marker:font-semibold marker:text-leaf-600">
-                {recipe.steps.map((step, i) => (
-                  <li key={i}>{step}</li>
-                ))}
-              </ol>
+              <RecipeSteps title={recipe.title} steps={recipe.steps} />
             </Section>
+          )}
+
+          {onSimilar && !recipe.aiWritten && !recipe.conflict && (
+            <div className="border-t border-leaf-100 py-2">
+              <button
+                type="button"
+                onClick={() => onSimilar(recipe)}
+                disabled={similarDisabled}
+                className="min-h-[2.75rem] text-sm font-semibold text-tomato-700 underline underline-offset-4 disabled:opacity-50"
+              >
+                Show similar recipes
+              </button>
+            </div>
           )}
         </div>
       </div>

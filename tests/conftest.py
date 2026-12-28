@@ -29,11 +29,14 @@ class FakeSpoonacular:
     def __init__(self):
         self.replies, self.calls, self.params = {}, [], []
 
-    def get(self, url, params, timeout):
+    def get(self, url, params, headers, timeout, allow_redirects):
         path = url.split("/recipes/", 1)[1]
         self.calls.append(path)
         self.params.append(params)
+        self.headers = headers
         reply = self.replies[path]
+        if isinstance(reply, list):  # One reply per call.
+            reply = reply.pop(0)
         if isinstance(reply, Exception):
             raise reply
         return reply
@@ -61,11 +64,17 @@ def plan(monkeypatch):
     """Choose the planner's decision and record the history it was given."""
     seen = []
 
-    def set_plan(action="search", query="", names_dish=False, recipe_id=0):
+    def set_plan(action="search", query="", recipe_id=0, **stated):
         def fake(message, history):
             seen.append(history)
             return agent.Plan(
-                action=action, query=query or message, names_dish=names_dish, recipe_id=recipe_id
+                action=action,
+                query=query or message,
+                recipe_id=recipe_id,
+                **{
+                    "ingredients": [], "allergies": [], "exclusions": [], "diets": [],
+                    "max_minutes": 0, **stated,
+                },
             )
 
         monkeypatch.setattr(agent, "ask_planner", fake)
