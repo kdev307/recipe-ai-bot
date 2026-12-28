@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ChevronDown, Clock, ExternalLink, Sparkles, Users, UtensilsCrossed } from "lucide-react";
 import { errorMessage, getRecipe } from "../api";
+import RecipeSteps from "./RecipeSteps";
 
 const NUTRIENTS = [
   ["calories", "kcal"],
@@ -172,11 +173,7 @@ export default function RecipeCard({
 
           {recipe.steps?.length > 0 && (
             <Section title={`Steps (${recipe.steps.length})`} open={startOpen}>
-              <ol className="list-decimal space-y-2 pl-5 marker:font-semibold marker:text-leaf-600">
-                {recipe.steps.map((step, i) => (
-                  <li key={i}>{step}</li>
-                ))}
-              </ol>
+              <RecipeSteps title={recipe.title} steps={recipe.steps} />
             </Section>
           )}
 

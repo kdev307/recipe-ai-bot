@@ -56,7 +56,7 @@ _Library recipes and photos in these screenshots are from [Foodista](https://www
 │   └── config.py         # Settings from .env
 ├── db/                   # SQLAlchemy engine, models, automatic upgrades
 ├── frontend/             # React + Vite + Tailwind
-├── tests/                # Offline backend tests
+├── tests/                # Offline backend tests (voice tests are in frontend/tests/)
 ├── docs/screenshots/     # Images used in this README
 ├── .env.example          # Copy to .env and add your keys
 ├── requirements.in       # Direct dependencies
@@ -83,6 +83,11 @@ _Library recipes and photos in these screenshots are from [Foodista](https://www
   Tap the ingredients you have to get suggestions. Numbered recipe cards show time, servings and
   nutrition, with ingredients you can tick off and steps you can open while cooking. Works on
   phones, and offers a retry when something goes wrong.
+
+- **Voice**
+  Speak a message with the microphone button, then check the words and send it yourself. Open a
+  recipe's steps and choose "Read steps aloud" to hear them one at a time, with previous, repeat,
+  next and stop. See [browser support](#voice-support).
 
 - **Hybrid Intelligence**
   Uses **Spoonacular API** for factual data and **LLM** for natural, context-aware responses.
@@ -147,6 +152,9 @@ cd frontend && npm ci && npm run dev
 After updating the code, run `./setup.sh` again to install new dependencies. The database is
 upgraded when the backend starts, and existing messages are kept in one chat per browser.
 
+To update Python dependencies, edit `requirements.in` and run
+`uv pip compile --universal --python-version 3.10 --upgrade requirements.in -o requirements.txt`.
+
 ### Google sign-in (optional)
 
 The app works without this, and hides the button until all three settings are present.
@@ -167,8 +175,14 @@ GOOGLE_REDIRECT_URL=http://localhost:8000/auth/google/callback
 Open the app at `http://localhost:5173`, not `127.0.0.1`, so the sign-in cookies match. If the
 interface runs elsewhere, set `FRONTEND_URL`.
 
-To update Python dependencies, edit `requirements.in` and run
-`uv pip compile --universal --python-version 3.10 --upgrade requirements.in -o requirements.txt`.
+### Voice support
+
+Voice uses the browser's own speech features, so it needs no setup or keys. Support varies by
+browser: each control is hidden where its feature is missing, and the voices available depend on
+the device. The microphone needs your permission, and works only over HTTPS or on `localhost`.
+
+**Privacy:** some browsers, including Chrome, send microphone audio to their own speech service to
+turn it into text. RecipeAI itself never receives or stores the audio, only the messages you send.
 
 ---
 
@@ -236,10 +250,12 @@ See `.env.example` for all settings.
 ## 🧪 Testing
 
 ```bash
-.venv/bin/python -m pytest
+.venv/bin/python -m pytest       # backend
+(cd frontend && npm test)        # voice features
 ```
 
-Tests use fake API replies and a temporary database, so they need no keys and use no quota.
+Tests use fake API replies, fake speech features and a temporary database, so they need no keys or
+microphone and use no quota.
 
 ---
 
